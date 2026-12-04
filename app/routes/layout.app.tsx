@@ -1,4 +1,14 @@
-import { Outlet } from "react-router";
+import { Outlet, useSearchParams } from "react-router";
+import { useEffect, useState } from "react";
+import { PrototypeSwitcher } from "~/components/prototype-switcher";
+import {
+  useFakeFeed,
+  VariantA_KnockPopover,
+  VariantB_NavItem,
+  VariantB_Drawer,
+  VariantC_TopBar,
+  VariantC_InboxPage,
+} from "~/components/prototype-notifications";
 import type { Route } from "./+types/layout.app";
 import { Sidebar } from "~/components/sidebar";
 import { DevUI } from "~/components/dev-ui";
@@ -227,16 +237,93 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
     isTeamAdmin: userIsTeamAdmin,
   } = loaderData;
 
+  // PROTOTYPE: in-app notification feed variants (?variant=A|B|C, ?feed=empty)
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Sticky across click-through navigations, which drop the search params.
+  const [sticky, setSticky] = useState({ variant: "A", empty: false });
+  const variantParam = searchParams.get("variant");
+  const feedParam = searchParams.get("feed");
+  useEffect(() => {
+    setSticky((s) => ({
+      variant: variantParam ?? s.variant,
+      empty: feedParam !== null ? feedParam === "empty" : s.empty,
+    }));
+  }, [variantParam, feedParam]);
+  const variant = variantParam ?? sticky.variant;
+  const empty = feedParam !== null ? feedParam === "empty" : sticky.empty;
+  const feed = useFakeFeed(currentUser, userIsTeamAdmin, empty);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const showFeed = currentUser !== null;
+
   return (
     <div className="flex h-screen overflow-hidden">
       <Sidebar
         currentUser={currentUser}
         recentCourses={recentCourses}
         isTeamAdmin={userIsTeamAdmin}
+        headerSlot={
+          showFeed && variant === "A" ? <VariantA_KnockPopover feed={feed} /> : null
+        }
+        navSlot={
+          showFeed && variant === "B" ? (
+            <VariantB_NavItem feed={feed} onOpen={() => setDrawerOpen(true)} />
+          ) : null
+        }
       />
       <main className="flex-1 overflow-y-auto">
-        <Outlet />
+        {showFeed && variant === "C" && (
+          <VariantC_TopBar
+            feed={feed}
+            inboxOpen={inboxOpen}
+            onToggle={() => setInboxOpen((o) => !o)}
+          />
+        )}
+        {showFeed && variant === "C" && inboxOpen ? (
+          <VariantC_InboxPage feed={feed} onClose={() => setInboxOpen(false)} />
+        ) : (
+          <Outlet />
+        )}
       </main>
+      {showFeed && variant === "B" && (
+        <VariantB_Drawer
+          feed={feed}
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+        />
+      )}
+      <PrototypeSwitcher
+        current={variant}
+        variants={[
+          { key: "A", name: "Knock popover" },
+          { key: "B", name: "Side drawer" },
+          { key: "C", name: "Inbox page" },
+        ]}
+      >
+        <button
+          onClick={feed.simulateNew}
+          disabled={empty}
+          className="rounded-full px-2 py-0.5 text-xs hover:bg-white/15 disabled:opacity-40"
+          title="Fake an incoming Notification for this user"
+        >
+          + new
+        </button>
+        <button
+          onClick={() =>
+            setSearchParams(
+              (prev) => {
+                const p = new URLSearchParams(prev);
+                p.set("feed", empty ? "full" : "empty");
+                return p;
+              },
+              { replace: true, preventScrollReset: true }
+            )
+          }
+          className="rounded-full px-2 py-0.5 text-xs hover:bg-white/15"
+        >
+          {empty ? "fill feed" : "empty feed"}
+        </button>
+      </PrototypeSwitcher>
       <DevUI
         users={users}
         currentUser={currentUser}

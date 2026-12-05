@@ -25,6 +25,7 @@
 // or "Server job", from §7 of docs/research/knock-feed-at-scale.md.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { toast } from "sonner";
 import {
   Archive,
   ArrowLeft,
@@ -64,6 +65,30 @@ export interface ScaleItem extends FakeNotification {
   /** Course or lesson the Notification is about: the batching key. */
   subject: string;
   seenAt: number | null;
+  /** The exact place this Notification is about (question, reply, Refund Request…). */
+  target: string;
+}
+
+const slug = (s: string) =>
+  s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+const LESSON_COURSE = "typescript-generics-deep-dive";
+
+/** Precise deep link per catalogue entry. `ref` stands in for the row id. */
+function targetFor(n: { catalogue: number; subject: string }, ref: number): string {
+  const s = slug(n.subject);
+  switch (n.catalogue) {
+    case 1: return `/admin/refunds?request=${ref}`;
+    case 2:
+    case 3: return `/courses/${s}?refund=${ref}`;
+    case 4:
+    case 5:
+    case 6: return `/courses/${LESSON_COURSE}/lessons/${s}#comment-${ref}`;
+    case 7: return `/team?seat=${ref}`;
+    case 8:
+    case 9: return `/instructor/${s}/students?purchase=${ref}`;
+    case 10: return `/instructor/${s}`;
+    default: return "/settings#account";
+  }
 }
 
 const PEOPLE = [
@@ -159,6 +184,7 @@ function generate(role: UserRole, isTeamAdmin: boolean, n: number, seed: number)
     out.push({
       ...t,
       subject,
+      target: targetFor({ catalogue: t.catalogue, subject }, 1000 + Math.floor(r() * 9000)),
       id: `s${++idCounter}`,
       insertedAt: now - age,
       readAt: read ? now - age + MIN : null,
@@ -177,7 +203,7 @@ export interface ScaleFeed {
   /** Every item, archived included, newest first. The "server". */
   all: ScaleItem[];
   markRead: (ids: string[]) => void;
-  markUnread: (id: string) => void;
+  markUnread: (ids: string[]) => void;
   markAllSeen: () => void;
   archive: (ids: string[]) => void;
   unarchive: (ids: string[]) => void;
@@ -211,7 +237,7 @@ export function useScaleFeed(
     ready: items !== null,
     all: items ?? [],
     markRead: (ids) => mapWhere(inIds(ids), (x) => ({ readAt: x.readAt ?? now(), seenAt: x.seenAt ?? now() })),
-    markUnread: (id) => mapWhere(inIds([id]), () => ({ readAt: null })),
+    markUnread: (ids) => mapWhere(inIds(ids), () => ({ readAt: null })),
     markAllSeen: () => mapWhere((x) => !x.seenAt, () => ({ seenAt: now() })),
     archive: (ids) => mapWhere(inIds(ids), (x) => ({ archivedAt: now(), readAt: x.readAt ?? now(), seenAt: x.seenAt ?? now() })),
     unarchive: (ids) => mapWhere(inIds(ids), () => ({ archivedAt: null })),
@@ -224,7 +250,7 @@ export function useScaleFeed(
       const gens = generatorsFor(user.role, isTeamAdmin);
       const [t, subject] = pick(gens)[1](pick);
       setItems((xs) => [
-        { ...t, subject, id: `s${++idCounter}`, insertedAt: now(), readAt: null, seenAt: null, archivedAt: null },
+        { ...t, subject, target: targetFor({ catalogue: t.catalogue, subject }, 1000 + Math.floor(r() * 9000)), id: `s${++idCounter}`, insertedAt: now(), readAt: null, seenAt: null, archivedAt: null },
         ...(xs ?? []),
       ]);
     },
@@ -779,6 +805,21 @@ function batchBody(b: Batch): string {
   }
 }
 
+/** A batch opens a list filtered to its subject; single items open their exact target. */
+function batchTarget(b: Batch): string {
+  const n = b.items[0];
+  if (b.items.length === 1) return n.target;
+  const s = slug(n.subject);
+  switch (n.catalogue) {
+    case 1: return `/admin/refunds?status=pending&course=${s}`;
+    case 4: return `/instructor/questions?lesson=${s}`;
+    case 6: return `/courses/${LESSON_COURSE}/lessons/${s}#comments`;
+    case 7: return `/team?course=${s}`;
+    case 8: return `/instructor/${s}/students?sort=newest`;
+    default: return n.target;
+  }
+}
+
 function dayLabel(ts: number) {
   const d = new Date(ts);
   const start = new Date();
@@ -825,8 +866,21 @@ export function VariantC_Batched({
   const { open, setOpen, ref } = usePopover();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Ids the last "Mark all as read" changed, so it can be undone. Cleared on close.
+  const [undoIds, setUndoIds] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!open) setUndoIds(null);
+  }, [open]);
   const navigate = useNavigate();
   const pager = usePager(String(unreadOnly), 30);
+  const go = (target: string, fallback: string, ids: string[]) => {
+    feed.markRead(ids);
+    setOpen(false);
+    toast(`Opens exactly: ${target}`, {
+      description: "Prototype: those anchors don't exist yet, so this lands on the nearest existing page.",
+    });
+    navigate(fallback);
+  };
 
   // Stands in for a nightly Cadence job: bulk archive with older_than=30d.
   useEffect(() => {
@@ -893,11 +947,8 @@ export function VariantC_Batched({
                       </div>
                     )}
                     <div
-                      onClick={() => {
-                        feed.markRead(b.items.map((x) => x.id));
-                        setOpen(false);
-                        navigate(first.href);
-                      }}
+                      title={`Opens ${batchTarget(b)}`}
+                      onClick={() => go(batchTarget(b), first.href, b.items.map((x) => x.id))}
                       className="group relative flex cursor-pointer gap-3 border-b px-4 py-2.5 hover:bg-zinc-50 dark:hover:bg-zinc-800"
                     >
                       <span className={cn("absolute left-1.5 top-5 size-2 rounded-full", b.unread ? "bg-blue-600" : "bg-transparent")} />
@@ -937,7 +988,15 @@ export function VariantC_Batched({
                         {isOpen && (
                           <ul className="mt-1.5 space-y-1 border-l-2 pl-2 text-xs text-zinc-600 dark:text-zinc-400">
                             {b.items.slice(0, 10).map((x) => (
-                              <li key={x.id}>
+                              <li
+                                key={x.id}
+                                title={`Opens ${x.target}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  go(x.target, x.href, [x.id]);
+                                }}
+                                className={cn("cursor-pointer rounded px-1 hover:bg-zinc-200 hover:underline dark:hover:bg-zinc-700", !x.readAt && "font-medium text-zinc-900 dark:text-zinc-100")}
+                              >
                                 <Body text={x.body} />
                                 {x.quote && <span className="text-zinc-400"> · "{x.quote}"</span>}
                               </li>
@@ -974,13 +1033,30 @@ export function VariantC_Batched({
             )}
           </div>
           <div className="flex items-center justify-between border-t px-4 py-2 text-xs">
-            <button
-              onClick={() => feed.markReadWhere(() => true)}
-              disabled={!hasUnread}
-              className="flex items-center gap-1 font-medium text-blue-600 disabled:text-zinc-400"
-            >
-              <CheckCheck className="size-3.5" /> Mark all as read
-            </button>
+            {undoIds ? (
+              <button
+                onClick={() => {
+                  feed.markUnread(undoIds);
+                  setUndoIds(null);
+                }}
+                className="flex items-center gap-1 font-medium text-blue-600"
+                title="Undo: restores only the items the last Mark all as read changed"
+              >
+                <CheckCheck className="size-3.5" /> Mark all as unread ({fmt(undoIds.length)})
+              </button>
+            ) : (
+              <button
+                onClick={() => {
+                  const ids = all.filter((n) => !n.readAt).map((n) => n.id);
+                  feed.markRead(ids);
+                  setUndoIds(ids);
+                }}
+                disabled={!hasUnread}
+                className="flex items-center gap-1 font-medium text-blue-600 disabled:text-zinc-400"
+              >
+                <CheckCheck className="size-3.5" /> Mark all as read
+              </button>
+            )}
             <span className="text-zinc-400">
               {autoArchive ? "Older than 30 days are archived" : "Kept forever"}
             </span>
@@ -1106,16 +1182,18 @@ export function VariantD_Tabs({
 
 // ─── Tag + state panel ──────────────────────────────────────────────────────
 
-type Tag = "prebuilt" | "custom" | "server";
+type Tag = "prebuilt" | "custom" | "server" | "app";
 const TAG_STYLE: Record<Tag, string> = {
   prebuilt: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300",
   custom: "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300",
   server: "bg-sky-100 text-sky-800 dark:bg-sky-900/50 dark:text-sky-300",
+  app: "bg-violet-100 text-violet-800 dark:bg-violet-900/50 dark:text-violet-300",
 };
 const TAG_LABEL: Record<Tag, string> = {
   prebuilt: "Knock prebuilt",
   custom: "Custom",
   server: "Server job",
+  app: "Cadence app",
 };
 
 export const VARIANT_TAGS: Record<string, [string, Tag, string?][]> = {
@@ -1143,6 +1221,10 @@ export const VARIANT_TAGS: Record<string, [string, Tag, string?][]> = {
     ["Dot-only badge", "custom"],
     ["Load older button", "custom", "fetchNextPage()"],
     ["Auto-archive after 30 days", "server", "Cadence job: bulk archive older_than"],
+    ["Mark all as read \u2192 undo (Mark all as unread)", "custom", "Needs the changed ids or a time-scoped bulk 'unread' call: check the Knock API"],
+    ["Item opens its exact target", "prebuilt", "onNotificationClick + url in the trigger data"],
+    ["Batch opens a filtered list; Show all lines open each item", "custom", "Part of the rich renderItem"],
+    ["#comment / ?request anchors on Cadence pages", "app", "Page work in Cadence, not Knock"],
   ],
   D: [
     ["Category tabs with unread counts", "custom", "renderHeader + one feed per tab"],

@@ -125,6 +125,28 @@ export function createComment(
   };
 }
 
+/**
+ * Answers a Question from the Unanswered Questions page: a reply to it, on the
+ * Question's own lesson. The route checks the author may answer for the
+ * course before calling this.
+ */
+export function answerQuestion(
+  db: Db,
+  authorId: number,
+  questionId: number,
+  body: string
+): CreateCommentResult {
+  const question = db
+    .select({ lessonId: comments.lessonId })
+    .from(comments)
+    .where(eq(comments.id, questionId))
+    .get();
+  if (!question) {
+    return { ok: false, error: "Question not found" };
+  }
+  return createComment(db, authorId, question.lessonId, questionId, body);
+}
+
 type ParentComment = {
   id: number;
   lessonId: number;

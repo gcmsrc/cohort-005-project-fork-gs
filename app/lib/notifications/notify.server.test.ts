@@ -137,4 +137,38 @@ describe("notify", () => {
     expect(logged).toHaveLength(1);
     expect(String(logged[0][1])).toContain("Knock is down");
   });
+
+  it("logs a provider that cannot be picked instead of failing the action", async () => {
+    addUser("Pat Admin", UserRole.Admin);
+    const liam = addUser("Liam Walsh", UserRole.Student);
+    const logged: unknown[][] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => logged.push(args);
+
+    try {
+      const result = raise(liam.id, "The course was not what I expected.");
+      await expect(
+        notify(result.notification, () => {
+          throw new Error("Could not read .env");
+        })
+      ).resolves.toBeUndefined();
+    } finally {
+      console.error = originalError;
+    }
+
+    expect(logged).toHaveLength(1);
+    expect(String(logged[0][1])).toContain("Could not read .env");
+  });
+
+  it("sends nothing when the write caused no Notification", async () => {
+    const sent: unknown[] = [];
+
+    await notify(null, {
+      async send(notification) {
+        sent.push(notification);
+      },
+    });
+
+    expect(sent).toEqual([]);
+  });
 });

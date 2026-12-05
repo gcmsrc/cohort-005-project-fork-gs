@@ -141,7 +141,7 @@ export async function action({ request }: Route.ActionArgs) {
     if (!result.ok) {
       throw data(result.error, { status: result.status });
     }
-    if (result.notification) await notify(result.notification);
+    await notify(result.notification);
     return { success: true };
   }
 

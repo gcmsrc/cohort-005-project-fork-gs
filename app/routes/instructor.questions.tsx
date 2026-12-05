@@ -13,9 +13,9 @@ import { UserAvatar } from "~/components/user-avatar";
 import { AlertTriangle, CheckCircle2, ExternalLink } from "lucide-react";
 import { cn, daysSince, formatRelativeTime } from "~/lib/utils";
 import { MAX_COMMENT_LENGTH } from "~/lib/comments";
-import { createComment } from "~/lib/comments.server";
+import { answerQuestion } from "~/lib/comments.server";
 import { notify } from "~/lib/notifications/notify.server";
-import { parseFormData } from "~/lib/validation";
+import { optionalIdParamSchema, parseFormData } from "~/lib/validation";
 import { db } from "~/db";
 import {
   comments,
@@ -139,7 +139,7 @@ export function meta() {
 
 // `?lesson=<id>` is what a folded Question asked row opens: the Unanswered
 // Questions on that lesson only.
-const lessonFilterSchema = z.coerce.number().int().positive().nullable().catch(null);
+const lessonFilterSchema = optionalIdParamSchema;
 
 export async function loader({ request, url }: Route.LoaderArgs) {
   const { userId, isAdmin } = await requireInstructorOrAdmin(request);
@@ -183,19 +183,11 @@ export async function action({ request }: Route.ActionArgs) {
     throw data("You must be logged in", { status: 401 });
   }
 
-  const result = createComment(
-    db,
-    access.userId,
-    question.lessonId,
-    question.id,
-    parsed.data.body
-  );
+  const result = answerQuestion(db, access.userId, question.id, parsed.data.body);
   if (!result.ok) {
-    return { ok: false, error: result.error };
+    throw data(result.error, { status: 400 });
   }
-  if (result.notification) {
-    await notify(result.notification);
-  }
+  await notify(result.notification);
 
   return { ok: true };
 }

@@ -7,13 +7,28 @@ import { activeFakeProvider } from "~/lib/notifications/provider.server";
 
 // ─── The fake provider's feed ───
 // Dev-only: serves the current user's feed from the fake provider to
-// `useNotificationFeed()`, and marks items read. It answers 404 in production
+// `useNotificationFeed()` a page at a time (`?before=<id>&limit=<n>`), and
+// marks items read, marks all read and archives. It answers 404 in production
 // and whenever a real provider is configured.
 
-const markReadSchema = z.object({
-  intent: z.literal("mark-read"),
-  ids: z.array(z.string().min(1)).min(1),
+const PAGE_SIZE = 50;
+
+const pageSchema = z.object({
+  before: z.string().min(1).nullable().catch(null),
+  limit: z.coerce.number().int().min(1).max(500).catch(PAGE_SIZE),
 });
+
+const feedActionSchema = z.discriminatedUnion("intent", [
+  z.object({
+    intent: z.literal("mark-read"),
+    ids: z.array(z.string().min(1)).min(1),
+  }),
+  z.object({
+    intent: z.literal("archive"),
+    ids: z.array(z.string().min(1)).min(1),
+  }),
+  z.object({ intent: z.literal("mark-all-read") }),
+]);
 
 async function requireFakeFeed(request: Request) {
   const fake =
@@ -28,17 +43,25 @@ async function requireFakeFeed(request: Request) {
   return { fake, userId };
 }
 
-export async function loader({ request }: Route.LoaderArgs) {
+export async function loader({ request, url }: Route.LoaderArgs) {
   const { fake, userId } = await requireFakeFeed(request);
-  return Response.json({ items: await fake.feed(userId) });
+  const options = pageSchema.parse({
+    before: url.searchParams.get("before"),
+    limit: url.searchParams.get("limit") ?? undefined,
+  });
+  return Response.json(await fake.page(userId, options));
 }
 
 export async function action({ request }: Route.ActionArgs) {
   const { fake, userId } = await requireFakeFeed(request);
 
-  const parsed = await parseJsonBody(request, markReadSchema);
+  const parsed = await parseJsonBody(request, feedActionSchema);
   if (!parsed.success) throw data("Invalid request.", { status: 400 });
 
-  await fake.markRead(userId, parsed.data.ids);
+  const body = parsed.data;
+  if (body.intent === "mark-read") await fake.markRead(userId, body.ids);
+  else if (body.intent === "archive") await fake.archive(userId, body.ids);
+  else await fake.markAllRead(userId);
+
   return Response.json({ ok: true });
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useFetcher } from "react-router";
 import { toast } from "sonner";
+import { z } from "zod";
 import type { Route } from "./+types/team";
 import { getCurrentUserId } from "~/lib/session";
 import { Card, CardContent, CardHeader } from "~/components/ui/card";
@@ -80,7 +81,11 @@ export function meta() {
   ];
 }
 
-export async function loader({ request }: Route.LoaderArgs) {
+// `?course=<id>` is what a folded Seat claimed row opens: the Seats on that
+// course only.
+const courseFilterSchema = z.coerce.number().int().positive().nullable().catch(null);
+
+export async function loader({ request, url }: Route.LoaderArgs) {
   const currentUserId = await getCurrentUserId(request);
 
   if (!currentUserId) {
@@ -161,7 +166,11 @@ export async function loader({ request }: Route.LoaderArgs) {
 
   const teamLicences = listTeamLicences(db, currentUserId, new Date());
 
-  return { courseStats, couponRows, teamLicences };
+  const courseFilterId = courseFilterSchema.parse(
+    url.searchParams.get("course")
+  );
+
+  return { courseStats, couponRows, teamLicences, courseFilterId };
 }
 
 function CopyButton({ code }: { code: string }) {
@@ -197,8 +206,14 @@ function CopyButton({ code }: { code: string }) {
 }
 
 export default function Team({ loaderData }: Route.ComponentProps) {
-  const { courseStats, couponRows, teamLicences } = loaderData;
-  const [courseFilter, setCourseFilter] = useState<number | "all">("all");
+  const { courseStats, couponRows, teamLicences, courseFilterId } = loaderData;
+  const [courseFilter, setCourseFilter] = useState<number | "all">(
+    courseFilterId ?? "all"
+  );
+
+  useEffect(() => {
+    if (courseFilterId !== null) setCourseFilter(courseFilterId);
+  }, [courseFilterId]);
 
   const filteredCoupons =
     courseFilter === "all"

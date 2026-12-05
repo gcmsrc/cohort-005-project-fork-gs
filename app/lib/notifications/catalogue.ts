@@ -10,6 +10,13 @@
 // To add a Notification type: add its payload to `NotificationPayloads`, add
 // its entry to `catalogue`, and add its Knock workflow folder under
 // `knock/workflows/` (a test fails until you do).
+//
+// The feed folds Notifications of the same type on the same subject on the
+// same day into one row, so every entry also says how it reads folded:
+// `actorName` (for the avatar stack and "X and N others"), `foldedText`
+// (built from every payload in the group, newest first, always two or more)
+// and `foldedUrl` (the list filtered to the subject that a folded row opens).
+// Use `foldedActors` to word the "who" the same way across entries.
 
 export type NotificationPayloads = {
   "refund-request.raised": {
@@ -34,7 +41,30 @@ export type CatalogueEntry<T extends NotificationType> = {
   subject: (data: NotificationPayloads[T]) => string;
   /** The deep link to the exact record the Notification is about. */
   url: (data: NotificationPayloads[T]) => string;
+  /** Who did it, as the avatar stack and folded text name them. */
+  actorName: (data: NotificationPayloads[T]) => string;
+  /**
+   * The text of a folded row: two or more Notifications of this type on the
+   * same subject on the same day, newest first.
+   */
+  foldedText: (payloads: NotificationPayloads[T][]) => string;
+  /**
+   * What a folded row opens: the list filtered to its subject. When the
+   * subject is the record itself, this is that record's url.
+   */
+  foldedUrl: (data: NotificationPayloads[T]) => string;
 };
+
+/**
+ * "Priya Shah", or "Priya Shah and 1 other", or "Priya Shah and 12 others":
+ * the newest actor by name, then a count of the other distinct actors.
+ */
+export function foldedActors(actorNames: string[]): string {
+  const distinct = [...new Set(actorNames)];
+  const others = distinct.length - 1;
+  if (others === 0) return distinct[0] ?? "";
+  return `${distinct[0]} and ${others} other${others === 1 ? "" : "s"}`;
+}
 
 export const catalogue: { [T in NotificationType]: CatalogueEntry<T> } = {
   "refund-request.raised": {
@@ -43,6 +73,10 @@ export const catalogue: { [T in NotificationType]: CatalogueEntry<T> } = {
       `${data.buyerName} asked for a refund on ${data.courseTitle}: "${data.reason}"`,
     subject: (data) => `course-${data.courseId}`,
     url: (data) => `/admin/refunds?request=${data.refundRequestId}`,
+    actorName: (data) => data.buyerName,
+    foldedText: (payloads) =>
+      `${foldedActors(payloads.map((data) => data.buyerName))} asked for ${payloads.length} refunds on ${payloads[0]?.courseTitle}`,
+    foldedUrl: (data) => `/admin/refunds?course=${data.courseId}`,
   },
 };
 
@@ -86,4 +120,42 @@ export function notificationText<T extends NotificationType>(
 ): string {
   const entry: CatalogueEntry<T> = catalogue[type];
   return entry.text(data);
+}
+
+/**
+ * A payload as the feed holds it. Feed items carry back the payload `notify`
+ * sent for their type, so reading it as that type's payload is safe.
+ */
+function payloadOf<T extends NotificationType>(
+  _type: T,
+  data: Record<string, unknown>
+): NotificationPayloads[T] {
+  return data as NotificationPayloads[T];
+}
+
+/** Who did it, for the avatar stack. */
+export function notificationActorName<T extends NotificationType>(
+  type: T,
+  data: Record<string, unknown>
+): string {
+  const entry: CatalogueEntry<T> = catalogue[type];
+  return entry.actorName(payloadOf(type, data));
+}
+
+/** The folded text for a group of payloads of one type, newest first. */
+export function foldedNotificationText<T extends NotificationType>(
+  type: T,
+  payloads: Record<string, unknown>[]
+): string {
+  const entry: CatalogueEntry<T> = catalogue[type];
+  return entry.foldedText(payloads.map((data) => payloadOf(type, data)));
+}
+
+/** What a folded row opens, from its newest payload. */
+export function foldedNotificationUrl<T extends NotificationType>(
+  type: T,
+  data: Record<string, unknown>
+): string {
+  const entry: CatalogueEntry<T> = catalogue[type];
+  return entry.foldedUrl(payloadOf(type, data));
 }

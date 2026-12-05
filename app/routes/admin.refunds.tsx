@@ -32,6 +32,10 @@ const refundFilterSchema = z
 // that Refund Request is in now (it may already be decided) and highlights it.
 const focusedRequestSchema = z.coerce.number().int().positive().nullable().catch(null);
 
+// `?course=<id>` is what a folded Refund Request raised row opens: the
+// requests on that course only.
+const courseFilterSchema = z.coerce.number().int().positive().nullable().catch(null);
+
 const adminRefundActionSchema = z.discriminatedUnion("intent", [
   z.object({
     intent: z.literal("approve"),
@@ -98,10 +102,18 @@ export async function loader({ request, url }: Route.LoaderArgs) {
   const status =
     focusedStatus ?? refundFilterSchema.parse(url.searchParams.get("status"));
 
+  const courseId = courseFilterSchema.parse(url.searchParams.get("course"));
+
   return {
     status,
+    courseId,
     focusedRequestId: focusedStatus === null ? null : focusedRequestId,
-    refundRequests: listRefundRequestsForReview(db, status, new Date()),
+    refundRequests: listRefundRequestsForReview(
+      db,
+      status,
+      new Date(),
+      courseId
+    ),
   };
 }
 
@@ -159,7 +171,7 @@ const FILTERS: { status: RefundStatus; label: string }[] = [
 ];
 
 export default function AdminRefunds({ loaderData }: Route.ComponentProps) {
-  const { status, refundRequests, focusedRequestId } = loaderData;
+  const { status, courseId, refundRequests, focusedRequestId } = loaderData;
   const [, setSearchParams] = useSearchParams();
 
   useEffect(() => {
@@ -193,17 +205,36 @@ export default function AdminRefunds({ loaderData }: Route.ComponentProps) {
             variant={filter.status === status ? "default" : "outline"}
             size="sm"
             onClick={() =>
-              setSearchParams(
-                filter.status === RefundStatus.Open
+              setSearchParams({
+                ...(filter.status === RefundStatus.Open
                   ? {}
-                  : { status: filter.status }
-              )
+                  : { status: filter.status }),
+                ...(courseId === null ? {} : { course: String(courseId) }),
+              })
             }
           >
             {filter.label}
           </Button>
         ))}
       </div>
+
+      {courseId !== null && (
+        <p className="-mt-2 mb-6 text-sm text-muted-foreground">
+          Showing{" "}
+          {refundRequests[0]?.courseTitle ?? "one course"} only.{" "}
+          <button
+            type="button"
+            className="text-primary underline-offset-4 hover:underline"
+            onClick={() =>
+              setSearchParams(
+                status === RefundStatus.Open ? {} : { status }
+              )
+            }
+          >
+            Show all courses
+          </button>
+        </p>
+      )}
 
       {refundRequests.length === 0 ? (
         <Card>

@@ -39,7 +39,10 @@ type QueuedQuestion = {
   authorAvatarUrl: string | null;
 };
 
-function getUnansweredQuestions(instructorId: number | null): QueuedQuestion[] {
+function getUnansweredQuestions(
+  instructorId: number | null,
+  lessonId: number | null = null
+): QueuedQuestion[] {
   const author = alias(users, "author");
   const reply = alias(comments, "reply");
   const replyAuthor = alias(users, "reply_author");
@@ -71,6 +74,10 @@ function getUnansweredQuestions(instructorId: number | null): QueuedQuestion[] {
 
   if (instructorId !== null) {
     conditions.push(eq(courses.instructorId, instructorId));
+  }
+
+  if (lessonId !== null) {
+    conditions.push(eq(comments.lessonId, lessonId));
   }
 
   return db
@@ -169,11 +176,16 @@ export function meta() {
   return [{ title: "Unanswered Questions — Cadence" }];
 }
 
-export async function loader({ request }: Route.LoaderArgs) {
+// `?lesson=<id>` is what a folded Question asked row opens: the Unanswered
+// Questions on that lesson only.
+const lessonFilterSchema = z.coerce.number().int().positive().nullable().catch(null);
+
+export async function loader({ request, url }: Route.LoaderArgs) {
   const { userId, isAdmin } = await requireInstructorOrAdmin(request);
+  const lessonId = lessonFilterSchema.parse(url.searchParams.get("lesson"));
 
   // Admins span every course; instructors see only the courses they own.
-  const questions = getUnansweredQuestions(isAdmin ? null : userId);
+  const questions = getUnansweredQuestions(isAdmin ? null : userId, lessonId);
 
   const rendered = await Promise.all(
     questions.map(async (question) => ({
@@ -182,7 +194,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     }))
   );
 
-  return { questions: rendered, isAdmin };
+  return { questions: rendered, isAdmin, lessonId };
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -344,7 +356,7 @@ function QuestionCard({ question }: { question: Question }) {
 export default function InstructorQuestions({
   loaderData,
 }: Route.ComponentProps) {
-  const { questions, isAdmin } = loaderData;
+  const { questions, isAdmin, lessonId } = loaderData;
 
   return (
     <div className="mx-auto max-w-4xl p-6 lg:p-8">
@@ -368,6 +380,17 @@ export default function InstructorQuestions({
             : "Questions on your courses that you haven't replied to yet."}{" "}
           Replying here marks them answered.
         </p>
+        {lessonId !== null && (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Showing {questions[0]?.lessonTitle ?? "one lesson"} only.{" "}
+            <Link
+              to="/instructor/questions"
+              className="text-primary underline-offset-4 hover:underline"
+            >
+              Show every lesson
+            </Link>
+          </p>
+        )}
       </div>
 
       {questions.length === 0 ? (

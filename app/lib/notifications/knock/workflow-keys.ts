@@ -8,6 +8,9 @@ import type { NotificationType } from "../catalogue";
 
 export const workflowKeys: Record<NotificationType, string> = {
   "refund-request.raised": "refund-request-raised",
+  "question.asked": "question-asked",
+  "question.answered": "question-answered",
+  "comment.replied": "comment-replied",
 };
 
 /**

@@ -5,6 +5,8 @@ import { z } from "zod";
 import type { Route } from "./+types/admin.users";
 import { getCurrentUserId } from "~/lib/session";
 import { parseFormData } from "~/lib/validation";
+import { changeUserRole, editUserDetails } from "~/lib/admin.server";
+import { notify } from "~/lib/notifications/notify.server";
 import { UserRole, users } from "~/db/schema";
 import { db } from "~/db";
 import { eq } from "drizzle-orm";
@@ -41,29 +43,6 @@ function getAllUsers() {
 
 function getUserById(id: number) {
   return db.select().from(users).where(eq(users.id, id)).get();
-}
-
-function updateUser(
-  id: number,
-  name: string,
-  email: string,
-  bio: string | null
-) {
-  return db
-    .update(users)
-    .set({ name, email, bio })
-    .where(eq(users.id, id))
-    .returning()
-    .get();
-}
-
-function updateUserRole(id: number, role: UserRole) {
-  return db
-    .update(users)
-    .set({ role })
-    .where(eq(users.id, id))
-    .returning()
-    .get();
 }
 
 export function meta() {
@@ -118,14 +97,21 @@ export async function action({ request }: Route.ActionArgs) {
 
   if (intent === "update-user") {
     const { userId, name, email } = parsed.data;
-    const user = getUserById(userId);
-    updateUser(userId, name, email, user?.bio ?? null);
+    const result = editUserDetails(db, currentUserId, userId, name, email);
+    if (!result.ok) {
+      throw data(result.error, { status: result.status });
+    }
+    if (result.notification) await notify(result.notification);
     return { success: true };
   }
 
   if (intent === "update-role") {
     const { userId, role } = parsed.data;
-    updateUserRole(userId, role);
+    const result = changeUserRole(db, currentUserId, userId, role);
+    if (!result.ok) {
+      throw data(result.error, { status: result.status });
+    }
+    if (result.notification) await notify(result.notification);
     return { success: true };
   }
 

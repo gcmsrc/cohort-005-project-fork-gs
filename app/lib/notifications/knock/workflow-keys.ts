@@ -8,6 +8,17 @@ import type { NotificationType } from "../catalogue";
 
 export const workflowKeys: Record<NotificationType, string> = {
   "refund-request.raised": "refund-request-raised",
+  "refund-request.approved": "refund-request-approved",
+  "refund-request.declined": "refund-request-declined",
+  "course.status-changed": "course-status-changed",
+  "user.role-changed": "user-role-changed",
+  "user.details-changed": "user-details-changed",
+  "purchase.made": "purchase-made",
+  "team-licence.bought": "team-licence-bought",
+  "seat.claimed": "seat-claimed",
+  "question.asked": "question-asked",
+  "question.answered": "question-answered",
+  "comment.replied": "comment-replied",
 };
 
 /**

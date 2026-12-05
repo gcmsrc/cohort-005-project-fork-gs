@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { archiveItems, dayLabel, groupFeed, markItemsRead } from "./feed";
+import { notification, notificationText, type NotificationPayloads, type NotificationType } from "./catalogue";
 import type { FeedItem } from "./types";
 
 let nextId = 1;
@@ -36,6 +37,29 @@ function refundRaised(
   };
 }
 
+/** A feed item of any type, worded and linked by the catalogue. */
+function feedItem<T extends NotificationType>(
+  type: T,
+  data: NotificationPayloads[T],
+  insertedAt: Date
+): FeedItem {
+  const id = nextId++;
+  const sent = notification(type, 0, [1], data);
+  return {
+    id: `n-${id}`,
+    type,
+    actor: 100 + id,
+    subject: sent.subject,
+    text: notificationText(type, data),
+    url: sent.url,
+    insertedAt: insertedAt.toISOString(),
+    read: false,
+    data,
+  };
+}
+
+const today = (hour: number) => new Date(2026, 11, 5, hour);
+
 describe("grouping the feed per subject per day", () => {
   it("folds Notifications of the same type on the same subject on the same day into one row", () => {
     const items = [
@@ -60,6 +84,16 @@ describe("grouping the feed per subject per day", () => {
       [items[0].id],
       [items[1].id],
     ]);
+  });
+
+  it("keeps different types on the same subject apart", () => {
+    const course = { courseId: 7, courseTitle: "Intro to Rust" };
+    const items = [
+      feedItem("purchase.made", { ...course, buyerId: 1, buyerName: "Ann" }, today(15)),
+      feedItem("seat.claimed", { ...course, seatId: 3, studentName: "Bo" }, today(14)),
+    ];
+
+    expect(groupFeed(items)).toHaveLength(2);
   });
 
   it("keeps different subjects on the same day apart, newest group first", () => {
@@ -197,5 +231,131 @@ describe("acting on a folded row", () => {
     const after = archiveItems(loaded, folded.ids);
 
     expect(after.map((item) => item.id)).toEqual([loaded[1].id]);
+  });
+});
+
+describe("folded rows for each kind of subject", () => {
+  const course = { courseId: 7, courseTitle: "Intro to Rust" };
+  const lesson = {
+    lessonId: 42,
+    lessonTitle: "Ownership",
+    courseSlug: "intro-to-rust",
+  };
+
+  it("counts the Seats claimed on a course and opens the Team page for that course", () => {
+    const [group] = groupFeed([
+      feedItem("seat.claimed", { ...course, seatId: 1, studentName: "Priya Shah" }, today(15)),
+      feedItem("seat.claimed", { ...course, seatId: 2, studentName: "Sam Lee" }, today(14)),
+      feedItem("seat.claimed", { ...course, seatId: 3, studentName: "Ada Byron" }, today(13)),
+    ]);
+
+    expect(group.text).toBe(
+      "Priya Shah and 2 others claimed 3 Seats on Intro to Rust"
+    );
+    expect(group.url).toBe("/team?course=7");
+  });
+
+  it("names who bought a course and opens the course's Students page", () => {
+    const [group] = groupFeed([
+      feedItem("purchase.made", { ...course, buyerId: 1, buyerName: "Priya Shah" }, today(15)),
+      feedItem("purchase.made", { ...course, buyerId: 2, buyerName: "Sam Lee" }, today(14)),
+    ]);
+
+    expect(group.text).toBe("Priya Shah and 1 other bought Intro to Rust");
+    expect(group.url).toBe("/instructor/7/students");
+  });
+
+  it("counts the Questions asked on a lesson and opens its Unanswered Questions", () => {
+    const [group] = groupFeed([
+      feedItem("question.asked", { ...lesson, commentId: 1, studentName: "Priya Shah" }, today(15)),
+      feedItem("question.asked", { ...lesson, commentId: 2, studentName: "Priya Shah" }, today(14)),
+    ]);
+
+    expect(group.text).toBe("Priya Shah asked 2 questions on Ownership");
+    expect(group.url).toBe("/instructor/questions?lesson=42");
+  });
+
+  it("counts the replies to your comments on a lesson and opens the lesson's comments", () => {
+    const [group] = groupFeed([
+      feedItem("comment.replied", { ...lesson, replyId: 8, studentName: "Priya Shah" }, today(15)),
+      feedItem("comment.replied", { ...lesson, replyId: 9, studentName: "Sam Lee" }, today(14)),
+    ]);
+
+    expect(group.text).toBe(
+      "Priya Shah and 1 other replied 2 times to your comments on Ownership"
+    );
+    expect(group.url).toBe("/courses/intro-to-rust/lessons/42#comments");
+  });
+
+  it("counts the answers to one Question and opens that Question", () => {
+    const question = { ...lesson, questionId: 5, instructorName: "Sarah Chen" };
+    const [group] = groupFeed([
+      feedItem("question.answered", { ...question, replyId: 8 }, today(15)),
+      feedItem("question.answered", { ...question, replyId: 9 }, today(14)),
+    ]);
+
+    expect(group.text).toBe(
+      "Sarah Chen answered your question on Ownership 2 times"
+    );
+    expect(group.url).toBe("/courses/intro-to-rust/lessons/42#comment-5");
+  });
+
+  it("says where a course's status ended up after several changes", () => {
+    const [group] = groupFeed([
+      feedItem("course.status-changed", { ...course, from: "draft", to: "published" }, today(15)),
+      feedItem("course.status-changed", { ...course, from: "published", to: "draft" }, today(14)),
+    ]);
+
+    expect(group.text).toBe(
+      "A Platform Admin changed the status of Intro to Rust 2 times; it is now published"
+    );
+    expect(group.url).toBe("/instructor/7");
+  });
+
+  it("says what your role ended up as after several changes", () => {
+    const [group] = groupFeed([
+      feedItem("user.role-changed", { userId: 3, role: "admin" }, today(15)),
+      feedItem("user.role-changed", { userId: 3, role: "instructor" }, today(14)),
+    ]);
+
+    expect(group.text).toBe(
+      "Your role was changed 2 times; it is now Platform Admin"
+    );
+    expect(group.url).toBe("/settings");
+  });
+
+  it("says which of your details a Platform Admin changed across several edits", () => {
+    const [group] = groupFeed([
+      feedItem("user.details-changed", { userId: 3, nameChanged: true, emailChanged: false }, today(15)),
+      feedItem("user.details-changed", { userId: 3, nameChanged: false, emailChanged: true }, today(14)),
+    ]);
+
+    expect(group.text).toBe(
+      "Your name and email were changed 2 times by a Platform Admin"
+    );
+    expect(group.url).toBe("/settings");
+  });
+
+  it("shows the newest decision when one Refund Request is decided more than once in a day", () => {
+    const refund = { refundRequestId: 4, courseTitle: "Intro to Rust" };
+    const newest = feedItem("refund-request.approved", { ...refund, amount: "$79.00" }, today(15));
+    const [group] = groupFeed([
+      newest,
+      feedItem("refund-request.approved", { ...refund, amount: "$79.00" }, today(14)),
+    ]);
+
+    expect(group.text).toBe(newest.text);
+    expect(group.url).toBe("/settings#refund-4");
+  });
+
+  it("names the Team Admin when one Team Licence shows up twice in a day", () => {
+    const licence = { ...course, purchaseId: 6, buyerName: "Tess Admin", seatCount: 5 };
+    const [group] = groupFeed([
+      feedItem("team-licence.bought", licence, today(15)),
+      feedItem("team-licence.bought", licence, today(14)),
+    ]);
+
+    expect(group.actorNames).toEqual(["Tess Admin"]);
+    expect(group.url).toBe("/instructor/7/students");
   });
 });

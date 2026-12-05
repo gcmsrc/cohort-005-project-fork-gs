@@ -26,7 +26,98 @@ export type NotificationPayloads = {
     buyerName: string;
     reason: string;
   };
+  "refund-request.approved": {
+    refundRequestId: number;
+    courseTitle: string;
+    /** The amount paid, formatted as the refund email formats it. */
+    amount: string;
+  };
+  "refund-request.declined": {
+    refundRequestId: number;
+    courseTitle: string;
+    note: string;
+  };
+  "course.status-changed": {
+    courseId: number;
+    courseTitle: string;
+    from: CourseStatusName;
+    to: CourseStatusName;
+  };
+  "user.role-changed": {
+    userId: number;
+    role: UserRoleName;
+  };
+  "user.details-changed": {
+    userId: number;
+    nameChanged: boolean;
+    emailChanged: boolean;
+  };
+  "purchase.made": {
+    courseId: number;
+    courseTitle: string;
+    buyerId: number;
+    buyerName: string;
+  };
+  "team-licence.bought": {
+    purchaseId: number;
+    courseId: number;
+    courseTitle: string;
+    buyerName: string;
+    seatCount: number;
+  };
+  "seat.claimed": {
+    seatId: number;
+    courseId: number;
+    courseTitle: string;
+    studentName: string;
+  };
+  "question.asked": {
+    commentId: number;
+    lessonId: number;
+    lessonTitle: string;
+    courseSlug: string;
+    studentName: string;
+  };
+  "question.answered": {
+    questionId: number;
+    replyId: number;
+    lessonId: number;
+    lessonTitle: string;
+    courseSlug: string;
+    instructorName: string;
+  };
+  "comment.replied": {
+    replyId: number;
+    lessonId: number;
+    lessonTitle: string;
+    courseSlug: string;
+    studentName: string;
+  };
 };
+
+/** A user's role, spelled out so this client-safe file needs no schema import. */
+export type UserRoleName = "student" | "instructor" | "admin";
+
+/** A role in glossary language. */
+export const roleLabels: Record<UserRoleName, string> = {
+  student: "Student",
+  instructor: "Instructor",
+  admin: "Platform Admin",
+};
+
+/** A course's status, spelled out so this client-safe file needs no schema import. */
+export type CourseStatusName = "draft" | "published" | "archived";
+
+function courseStatusChange(
+  from: CourseStatusName,
+  to: CourseStatusName,
+  courseTitle: string
+): string {
+  if (to === "published") return `published ${courseTitle}`;
+  if (to === "archived") return `archived ${courseTitle}`;
+  if (from === "archived") return `moved ${courseTitle} back to draft`;
+  return `unpublished ${courseTitle}`;
+}
 
 export type NotificationType = keyof NotificationPayloads;
 
@@ -55,6 +146,14 @@ export type CatalogueEntry<T extends NotificationType> = {
   foldedUrl: (data: NotificationPayloads[T]) => string;
 };
 
+/** Who the avatar stack shows for a change a Platform Admin made. */
+const PLATFORM_ADMIN = "A Platform Admin";
+
+/** "2 times", "3 times": how often something happened in a folded row. */
+function times(count: number): string {
+  return `${count} times`;
+}
+
 /**
  * "Priya Shah", or "Priya Shah and 1 other", or "Priya Shah and 12 others":
  * the newest actor by name, then a count of the other distinct actors.
@@ -78,7 +177,157 @@ export const catalogue: { [T in NotificationType]: CatalogueEntry<T> } = {
       `${foldedActors(payloads.map((data) => data.buyerName))} asked for ${payloads.length} refunds on ${payloads[0]?.courseTitle}`,
     foldedUrl: (data) => `/admin/refunds?course=${data.courseId}`,
   },
+  "refund-request.approved": {
+    channel: "in_app",
+    text: (data) =>
+      `Your refund for ${data.courseTitle} was approved. ${data.amount} is on its way back to you.`,
+    subject: (data) => `refund-request-${data.refundRequestId}`,
+    url: (data) => `/settings#refund-${data.refundRequestId}`,
+    actorName: () => PLATFORM_ADMIN,
+    // The subject is the Refund Request itself, so the newest one says it all.
+    foldedText: ([newest]) =>
+      `Your refund for ${newest?.courseTitle} was approved. ${newest?.amount} is on its way back to you.`,
+    foldedUrl: (data) => `/settings#refund-${data.refundRequestId}`,
+  },
+  "refund-request.declined": {
+    channel: "in_app",
+    text: (data) =>
+      `Your refund request for ${data.courseTitle} was declined: "${data.note}"`,
+    subject: (data) => `refund-request-${data.refundRequestId}`,
+    url: (data) => `/settings#refund-${data.refundRequestId}`,
+    actorName: () => PLATFORM_ADMIN,
+    // The subject is the Refund Request itself, so the newest one says it all.
+    foldedText: ([newest]) =>
+      `Your refund request for ${newest?.courseTitle} was declined: "${newest?.note}"`,
+    foldedUrl: (data) => `/settings#refund-${data.refundRequestId}`,
+  },
+  "course.status-changed": {
+    channel: "in_app",
+    text: (data) =>
+      `A Platform Admin ${courseStatusChange(data.from, data.to, data.courseTitle)}`,
+    subject: (data) => `course-${data.courseId}`,
+    url: (data) => `/instructor/${data.courseId}`,
+    actorName: () => PLATFORM_ADMIN,
+    foldedText: (payloads) =>
+      `A Platform Admin changed the status of ${payloads[0]?.courseTitle} ${times(payloads.length)}; it is now ${payloads[0]?.to}`,
+    foldedUrl: (data) => `/instructor/${data.courseId}`,
+  },
+  "user.role-changed": {
+    channel: "in_app",
+    text: (data) => `Your role was changed to ${roleLabels[data.role]}`,
+    subject: (data) => `user-${data.userId}`,
+    url: () => "/settings",
+    actorName: () => PLATFORM_ADMIN,
+    foldedText: (payloads) =>
+      `Your role was changed ${times(payloads.length)}; it is now ${roleLabels[payloads[0]?.role ?? "student"]}`,
+    foldedUrl: () => "/settings",
+  },
+  "user.details-changed": {
+    channel: "in_app",
+    text: (data) =>
+      data.nameChanged && data.emailChanged
+        ? "Your name and email were changed by a Platform Admin"
+        : `Your ${data.nameChanged ? "name" : "email"} was changed by a Platform Admin`,
+    subject: (data) => `user-${data.userId}`,
+    url: () => "/settings",
+    actorName: () => PLATFORM_ADMIN,
+    foldedText: (payloads) => {
+      const nameChanged = payloads.some((data) => data.nameChanged);
+      const emailChanged = payloads.some((data) => data.emailChanged);
+      const what =
+        nameChanged && emailChanged
+          ? "name and email were"
+          : `${nameChanged ? "name" : "email"} was`;
+      return `Your ${what} changed ${times(payloads.length)} by a Platform Admin`;
+    },
+    foldedUrl: () => "/settings",
+  },
+  "purchase.made": {
+    channel: "in_app",
+    text: (data) => `${data.buyerName} bought ${data.courseTitle}`,
+    subject: (data) => `course-${data.courseId}`,
+    url: (data) =>
+      `/instructor/${data.courseId}/students?student=${data.buyerId}`,
+    actorName: (data) => data.buyerName,
+    foldedText: (payloads) =>
+      `${foldedActors(payloads.map((data) => data.buyerName))} bought ${payloads[0]?.courseTitle}`,
+    foldedUrl: (data) => `/instructor/${data.courseId}/students`,
+  },
+  "team-licence.bought": {
+    channel: "in_app",
+    text: (data) =>
+      `${data.buyerName} bought ${data.seatCount} ${data.seatCount === 1 ? "Seat" : "Seats"} on ${data.courseTitle}`,
+    // No page shows a single Team Licence, so this opens the course's Students
+    // page with nothing focused: the accepted exception to "opens its exact
+    // record".
+    subject: (data) => `purchase-${data.purchaseId}`,
+    url: (data) => `/instructor/${data.courseId}/students`,
+    actorName: (data) => data.buyerName,
+    // The subject is the Team Licence itself, so the newest one says it all.
+    foldedText: ([newest]) =>
+      `${newest?.buyerName} bought ${newest?.seatCount} ${newest?.seatCount === 1 ? "Seat" : "Seats"} on ${newest?.courseTitle}`,
+    foldedUrl: (data) => `/instructor/${data.courseId}/students`,
+  },
+  "seat.claimed": {
+    channel: "in_app",
+    text: (data) =>
+      `${data.studentName} claimed a Seat on ${data.courseTitle}`,
+    subject: (data) => `course-${data.courseId}`,
+    url: (data) => `/team?seat=${data.seatId}`,
+    actorName: (data) => data.studentName,
+    foldedText: (payloads) =>
+      `${foldedActors(payloads.map((data) => data.studentName))} claimed ${payloads.length} Seats on ${payloads[0]?.courseTitle}`,
+    foldedUrl: (data) => `/team?course=${data.courseId}`,
+  },
+  "question.asked": {
+    channel: "in_app",
+    text: (data) =>
+      `${data.studentName} asked a question on ${data.lessonTitle}`,
+    subject: (data) => `lesson-${data.lessonId}`,
+    url: (data) =>
+      lessonCommentUrl(data.courseSlug, data.lessonId, data.commentId),
+    actorName: (data) => data.studentName,
+    foldedText: (payloads) =>
+      `${foldedActors(payloads.map((data) => data.studentName))} asked ${payloads.length} questions on ${payloads[0]?.lessonTitle}`,
+    foldedUrl: (data) => `/instructor/questions?lesson=${data.lessonId}`,
+  },
+  "question.answered": {
+    channel: "in_app",
+    text: (data) =>
+      `${data.instructorName} answered your question on ${data.lessonTitle}`,
+    subject: (data) => `question-${data.questionId}`,
+    url: (data) =>
+      lessonCommentUrl(data.courseSlug, data.lessonId, data.replyId),
+    actorName: (data) => data.instructorName,
+    foldedText: (payloads) =>
+      `${foldedActors(payloads.map((data) => data.instructorName))} answered your question on ${payloads[0]?.lessonTitle} ${times(payloads.length)}`,
+    // Every answer sits under the Question, so open the Question itself.
+    foldedUrl: (data) =>
+      lessonCommentUrl(data.courseSlug, data.lessonId, data.questionId),
+  },
+  "comment.replied": {
+    channel: "in_app",
+    text: (data) =>
+      `${data.studentName} replied to your comment on ${data.lessonTitle}`,
+    subject: (data) => `lesson-${data.lessonId}`,
+    url: (data) =>
+      lessonCommentUrl(data.courseSlug, data.lessonId, data.replyId),
+    actorName: (data) => data.studentName,
+    foldedText: (payloads) =>
+      `${foldedActors(payloads.map((data) => data.studentName))} replied ${times(payloads.length)} to your comments on ${payloads[0]?.lessonTitle}`,
+    foldedUrl: (data) =>
+      `/courses/${data.courseSlug}/lessons/${data.lessonId}#comments`,
+  },
 };
+
+/** The lesson page, scrolled to one comment or reply. */
+function lessonCommentUrl(
+  courseSlug: string,
+  lessonId: number,
+  commentId: number
+): string {
+  return `/courses/${courseSlug}/lessons/${lessonId}#comment-${commentId}`;
+}
 
 export const notificationTypes = Object.keys(catalogue) as NotificationType[];
 

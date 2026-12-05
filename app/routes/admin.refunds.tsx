@@ -23,6 +23,7 @@ import {
 } from "~/lib/refunds.server";
 import { RULE_BREAK_LABELS } from "~/lib/refund-rules";
 import { sendEmail } from "~/lib/mailer.server";
+import { notify } from "~/lib/notifications/notify.server";
 
 const refundFilterSchema = z
   .nativeEnum(RefundStatus)
@@ -154,6 +155,7 @@ export async function action({ request }: Route.ActionArgs) {
   }
 
   await sendEmail(result.email);
+  await notify(result.notification);
 
   return {
     success: true,

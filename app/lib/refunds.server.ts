@@ -608,7 +608,24 @@ export function listTeamLicences(db: Queryable, buyerId: number, now: Date) {
 
 // ─── Deciding a Refund Request ───
 
-export type DecisionResult = { ok: true; email: Email } | Failure;
+type Decision = RefundStatus.Approved | RefundStatus.Declined;
+
+export type DecisionResult<D extends Decision = Decision> =
+  | {
+      ok: true;
+      buyerId: number;
+      courseTitle: string;
+      /** The amount paid, formatted as the decision email formats it. */
+      amount: string;
+      note: string | null;
+      email: Email;
+      notification: NotifyInput<
+        D extends RefundStatus.Approved
+          ? "refund-request.approved"
+          : "refund-request.declined"
+      >;
+    }
+  | Failure;
 
 function findOpenRefundRequest(
   tx: Queryable,
@@ -657,8 +674,8 @@ export function approveRefundRequest(
   platformAdminId: number,
   note: string | null,
   now: Date
-): DecisionResult {
-  return db.transaction((tx): DecisionResult => {
+): DecisionResult<RefundStatus.Approved> {
+  return db.transaction((tx): DecisionResult<RefundStatus.Approved> => {
     const found = findOpenRefundRequest(tx, refundRequestId);
     if (!found.ok) return found;
 
@@ -717,9 +734,25 @@ export function approveRefundRequest(
       .where(eq(refunds.id, refundRequestId))
       .run();
 
+    const decided = describeDecision(
+      tx,
+      purchase,
+      RefundStatus.Approved,
+      note
+    );
     return {
       ok: true,
-      email: buildDecisionEmail(tx, purchase, RefundStatus.Approved, note),
+      ...decided,
+      notification: notification(
+        "refund-request.approved",
+        platformAdminId,
+        [decided.buyerId],
+        {
+          refundRequestId,
+          courseTitle: decided.courseTitle,
+          amount: decided.amount,
+        }
+      ),
     };
   });
 }
@@ -735,7 +768,7 @@ export function declineRefundRequest(
   platformAdminId: number,
   note: string,
   now: Date
-): DecisionResult {
+): DecisionResult<RefundStatus.Declined> {
   const trimmedNote = note.trim();
 
   if (trimmedNote.length === 0) {
@@ -746,7 +779,7 @@ export function declineRefundRequest(
     };
   }
 
-  return db.transaction((tx): DecisionResult => {
+  return db.transaction((tx): DecisionResult<RefundStatus.Declined> => {
     const found = findOpenRefundRequest(tx, refundRequestId);
     if (!found.ok) return found;
 
@@ -760,25 +793,41 @@ export function declineRefundRequest(
       .where(eq(refunds.id, refundRequestId))
       .run();
 
+    const decided = describeDecision(
+      tx,
+      found.purchase,
+      RefundStatus.Declined,
+      trimmedNote
+    );
     return {
       ok: true,
-      email: buildDecisionEmail(
-        tx,
-        found.purchase,
-        RefundStatus.Declined,
-        trimmedNote
+      ...decided,
+      notification: notification(
+        "refund-request.declined",
+        platformAdminId,
+        [decided.buyerId],
+        {
+          refundRequestId,
+          courseTitle: decided.courseTitle,
+          note: trimmedNote,
+        }
       ),
     };
   });
 }
 
-/** The email the buyer gets once their Refund Request is decided. */
-function buildDecisionEmail(
+/**
+ * What the buyer is told once their Refund Request is decided: who they are,
+ * the course, the amount and the note, plus the email they get. The buyer is
+ * whoever paid: a Student for an Individual Purchase, a Team Admin for a Team
+ * Licence.
+ */
+function describeDecision(
   db: Queryable,
   purchase: Purchase,
-  decision: RefundStatus.Approved | RefundStatus.Declined,
+  decision: Decision,
   note: string | null
-): Email {
+) {
   const buyer = db
     .select()
     .from(users)
@@ -807,7 +856,7 @@ function buildDecisionEmail(
           "You still have everything you bought. If something changes, you can raise a new refund request.",
         ];
 
-  return {
+  const email: Email = {
     to: buyer?.email ?? "",
     subject: `Refund ${decision} — ${courseTitle}`,
     body: [
@@ -817,5 +866,13 @@ function buildDecisionEmail(
       "",
       "— The Cadence team",
     ].join("\n"),
+  };
+
+  return {
+    buyerId: purchase.userId,
+    courseTitle,
+    amount: formatPrice(purchase.amountPaid),
+    note,
+    email,
   };
 }

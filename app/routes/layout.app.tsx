@@ -241,10 +241,10 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
     isTeamAdmin: userIsTeamAdmin,
   } = loaderData;
 
-  // PROTOTYPE: notification feed at scale (?variant=A|B|C|D, ?n=tens|hundreds|thousands)
+  // PROTOTYPE: notification feed at scale (?variant=A|B|C|D, ?n=tens|hundreds)
   const [searchParams, setSearchParams] = useSearchParams();
   // Sticky across click-through navigations, which drop the search params.
-  const [sticky, setSticky] = useState({ variant: "A", volume: "thousands" as Volume });
+  const [sticky, setSticky] = useState({ variant: "A", volume: "hundreds" as Volume });
   const variantParam = searchParams.get("variant");
   const volumeParam = searchParams.get("n") as Volume | null;
   useEffect(() => {

@@ -6,7 +6,7 @@
 //   Notifications?
 //
 // Four variants of the same bell + popover, switchable with `?variant=A|B|C|D`
-// (or ← / →). `?n=tens|hundreds|thousands` sets the volume. All data is fake,
+// (or ← / →). `?n=tens|hundreds` sets the volume. All data is fake,
 // in memory, seeded per DevUI user, and resets on reload. Nothing calls Knock.
 // "Paging" fakes a 350ms network round trip.
 //
@@ -54,11 +54,10 @@ import {
 
 // ─── Fake data at volume ────────────────────────────────────────────────────
 
-export type Volume = "tens" | "hundreds" | "thousands";
+export type Volume = "tens" | "hundreds";
 export const VOLUME_N: Record<Volume, number> = {
   tens: 24,
   hundreds: 320,
-  thousands: 3200,
 };
 
 export interface ScaleItem extends FakeNotification {

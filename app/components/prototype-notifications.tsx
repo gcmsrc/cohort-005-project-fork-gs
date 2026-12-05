@@ -41,9 +41,9 @@ import { UserRole } from "~/db/schema";
 
 // ─── Fake data ──────────────────────────────────────────────────────────────
 
-type Category = "refunds" | "questions" | "team" | "sales" | "course" | "account";
+export type Category = "refunds" | "questions" | "team" | "sales" | "course" | "account";
 
-const CATEGORY_LABEL: Record<Category, string> = {
+export const CATEGORY_LABEL: Record<Category, string> = {
   refunds: "Refunds",
   questions: "Questions",
   team: "Team",
@@ -52,7 +52,7 @@ const CATEGORY_LABEL: Record<Category, string> = {
   account: "Account",
 };
 
-const CATEGORY_ICON: Record<Category, React.ComponentType<{ className?: string }>> = {
+export const CATEGORY_ICON: Record<Category, React.ComponentType<{ className?: string }>> = {
   refunds: Receipt,
   questions: MessageSquare,
   team: UsersRound,
@@ -80,12 +80,12 @@ export interface FakeNotification {
   archivedAt: number | null;
 }
 
-type Template = Omit<
+export type Template = Omit<
   FakeNotification,
   "id" | "insertedAt" | "readAt" | "archivedAt"
 >;
 
-const T = {
+export const T = {
   refundRaised: (buyer: string, course: string, reason: string): Template => ({
     catalogue: 1,
     category: "refunds",
@@ -213,9 +213,9 @@ const T = {
   }),
 };
 
-const MIN = 60_000;
-const HOUR = 60 * MIN;
-const DAY = 24 * HOUR;
+export const MIN = 60_000;
+export const HOUR = 60 * MIN;
+export const DAY = 24 * HOUR;
 
 /** [template, age in ms, read?] */
 type Seed = [Template, number, boolean];
@@ -351,7 +351,7 @@ export function useFakeFeed(
 
 // ─── Small shared bits ──────────────────────────────────────────────────────
 
-function Body({ text, className }: { text: string; className?: string }) {
+export function Body({ text, className }: { text: string; className?: string }) {
   const parts = text.split(/\*\*(.+?)\*\*/g);
   return (
     <span className={className}>
@@ -377,7 +377,7 @@ function ago(ts: number) {
   return `${Math.floor(d / DAY)}d ago`;
 }
 
-function knockAgo(ts: number) {
+export function knockAgo(ts: number) {
   const d = Date.now() - ts;
   if (d < MIN) return "less than a minute ago";
   if (d < HOUR) return `${Math.floor(d / MIN)} minutes ago`;
@@ -385,7 +385,7 @@ function knockAgo(ts: number) {
   return `${Math.floor(d / DAY)} days ago`;
 }
 
-function initials(name: string | null) {
+export function initials(name: string | null) {
   if (!name) return "C";
   return name
     .split(" ")
@@ -394,7 +394,7 @@ function initials(name: string | null) {
     .join("");
 }
 
-function useClickOutside(
+export function useClickOutside(
   ref: React.RefObject<HTMLElement | null>,
   open: boolean,
   onClose: () => void

@@ -2,13 +2,17 @@ import { Outlet, useSearchParams } from "react-router";
 import { useEffect, useState } from "react";
 import { PrototypeSwitcher } from "~/components/prototype-switcher";
 import {
-  useFakeFeed,
-  VariantA_KnockPopover,
-  VariantB_NavItem,
-  VariantB_Drawer,
-  VariantC_TopBar,
-  VariantC_InboxPage,
-} from "~/components/prototype-notifications";
+  useScaleFeed,
+  VOLUME_N,
+  ScalePanel,
+  VariantA_Prebuilt,
+  VariantB_Capped,
+  VariantB_AllPage,
+  VariantC_Batched,
+  VariantD_Tabs,
+  type FeedReport,
+  type Volume,
+} from "~/components/prototype-notifications-at-scale";
 import type { Route } from "./+types/layout.app";
 import { Sidebar } from "~/components/sidebar";
 import { DevUI } from "~/components/dev-ui";
@@ -237,24 +241,49 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
     isTeamAdmin: userIsTeamAdmin,
   } = loaderData;
 
-  // PROTOTYPE: in-app notification feed variants (?variant=A|B|C, ?feed=empty)
+  // PROTOTYPE: notification feed at scale (?variant=A|B|C|D, ?n=tens|hundreds|thousands)
   const [searchParams, setSearchParams] = useSearchParams();
   // Sticky across click-through navigations, which drop the search params.
-  const [sticky, setSticky] = useState({ variant: "A", empty: false });
+  const [sticky, setSticky] = useState({ variant: "A", volume: "thousands" as Volume });
   const variantParam = searchParams.get("variant");
-  const feedParam = searchParams.get("feed");
+  const volumeParam = searchParams.get("n") as Volume | null;
   useEffect(() => {
     setSticky((s) => ({
       variant: variantParam ?? s.variant,
-      empty: feedParam !== null ? feedParam === "empty" : s.empty,
+      volume: volumeParam && volumeParam in VOLUME_N ? volumeParam : s.volume,
     }));
-  }, [variantParam, feedParam]);
+  }, [variantParam, volumeParam]);
   const variant = variantParam ?? sticky.variant;
-  const empty = feedParam !== null ? feedParam === "empty" : sticky.empty;
-  const feed = useFakeFeed(currentUser, userIsTeamAdmin, empty);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [inboxOpen, setInboxOpen] = useState(false);
+  const volume = volumeParam && volumeParam in VOLUME_N ? volumeParam : sticky.volume;
+  const feed = useScaleFeed(currentUser, userIsTeamAdmin, volume);
+  const [report, setReport] = useState<FeedReport | null>(null);
+  const [seeAll, setSeeAll] = useState(false);
+  const [pageTwoBug, setPageTwoBug] = useState(false);
+  const [autoArchive, setAutoArchive] = useState(false);
+  useEffect(() => {
+    setReport(null);
+    setSeeAll(false);
+  }, [variant]);
   const showFeed = currentUser !== null;
+  const setParam = (k: string, v: string) =>
+    setSearchParams(
+      (prev) => {
+        const p = new URLSearchParams(prev);
+        p.set(k, v);
+        return p;
+      },
+      { replace: true, preventScrollReset: true }
+    );
+
+  const bell = !showFeed ? null : variant === "A" ? (
+    <VariantA_Prebuilt feed={feed} report={setReport} pageTwoBug={pageTwoBug} />
+  ) : variant === "B" ? (
+    <VariantB_Capped feed={feed} report={setReport} onSeeAll={() => setSeeAll(true)} />
+  ) : variant === "C" ? (
+    <VariantC_Batched feed={feed} report={setReport} autoArchive={autoArchive} />
+  ) : (
+    <VariantD_Tabs feed={feed} report={setReport} />
+  );
 
   return (
     <div className="flex h-screen overflow-hidden">
@@ -262,66 +291,59 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
         currentUser={currentUser}
         recentCourses={recentCourses}
         isTeamAdmin={userIsTeamAdmin}
-        headerSlot={
-          showFeed && variant === "A" ? <VariantA_KnockPopover feed={feed} /> : null
-        }
-        navSlot={
-          showFeed && variant === "B" ? (
-            <VariantB_NavItem feed={feed} onOpen={() => setDrawerOpen(true)} />
-          ) : null
-        }
+        headerSlot={bell}
       />
       <main className="flex-1 overflow-y-auto">
-        {showFeed && variant === "C" && (
-          <VariantC_TopBar
-            feed={feed}
-            inboxOpen={inboxOpen}
-            onToggle={() => setInboxOpen((o) => !o)}
-          />
-        )}
-        {showFeed && variant === "C" && inboxOpen ? (
-          <VariantC_InboxPage feed={feed} onClose={() => setInboxOpen(false)} />
+        {showFeed && variant === "B" && seeAll ? (
+          <VariantB_AllPage feed={feed} report={setReport} onClose={() => setSeeAll(false)} />
         ) : (
           <Outlet />
         )}
       </main>
-      {showFeed && variant === "B" && (
-        <VariantB_Drawer
-          feed={feed}
-          open={drawerOpen}
-          onClose={() => setDrawerOpen(false)}
-        />
+      {showFeed && (
+        <ScalePanel variant={variant} feed={feed} report={report}>
+          {variant === "A" && (
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={pageTwoBug} onChange={(e) => setPageTwoBug(e.target.checked)} />
+              Simulate suspected page-2 filter bug
+            </label>
+          )}
+          {variant === "C" && (
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={autoArchive} onChange={(e) => setAutoArchive(e.target.checked)} />
+              Run the 30-day auto-archive job
+            </label>
+          )}
+        </ScalePanel>
       )}
       <PrototypeSwitcher
         current={variant}
         variants={[
-          { key: "A", name: "Knock popover" },
-          { key: "B", name: "Side drawer" },
-          { key: "C", name: "Inbox page" },
+          { key: "A", name: "Knock prebuilt" },
+          { key: "B", name: "Capped + See all" },
+          { key: "C", name: "Batched by day" },
+          { key: "D", name: "Category tabs" },
         ]}
       >
+        {(Object.keys(VOLUME_N) as Volume[]).map((v) => (
+          <button
+            key={v}
+            onClick={() => setParam("n", v)}
+            className={
+              "rounded-full px-2 py-0.5 text-xs hover:bg-white/15 " +
+              (v === volume ? "bg-white/20 font-semibold" : "")
+            }
+            title={`${VOLUME_N[v]} Notifications`}
+          >
+            {v}
+          </button>
+        ))}
         <button
           onClick={feed.simulateNew}
-          disabled={empty}
-          className="rounded-full px-2 py-0.5 text-xs hover:bg-white/15 disabled:opacity-40"
+          className="rounded-full px-2 py-0.5 text-xs hover:bg-white/15"
           title="Fake an incoming Notification for this user"
         >
           + new
-        </button>
-        <button
-          onClick={() =>
-            setSearchParams(
-              (prev) => {
-                const p = new URLSearchParams(prev);
-                p.set("feed", empty ? "full" : "empty");
-                return p;
-              },
-              { replace: true, preventScrollReset: true }
-            )
-          }
-          className="rounded-full px-2 py-0.5 text-xs hover:bg-white/15"
-        >
-          {empty ? "fill feed" : "empty feed"}
         </button>
       </PrototypeSwitcher>
       <DevUI

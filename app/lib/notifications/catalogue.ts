@@ -19,6 +19,25 @@ export type NotificationPayloads = {
     buyerName: string;
     reason: string;
   };
+  "purchase.made": {
+    courseId: number;
+    courseTitle: string;
+    buyerId: number;
+    buyerName: string;
+  };
+  "team-licence.bought": {
+    purchaseId: number;
+    courseId: number;
+    courseTitle: string;
+    buyerName: string;
+    seatCount: number;
+  };
+  "seat.claimed": {
+    seatId: number;
+    courseId: number;
+    courseTitle: string;
+    studentName: string;
+  };
 };
 
 export type NotificationType = keyof NotificationPayloads;
@@ -43,6 +62,30 @@ export const catalogue: { [T in NotificationType]: CatalogueEntry<T> } = {
       `${data.buyerName} asked for a refund on ${data.courseTitle}: "${data.reason}"`,
     subject: (data) => `course-${data.courseId}`,
     url: (data) => `/admin/refunds?request=${data.refundRequestId}`,
+  },
+  "purchase.made": {
+    channel: "in_app",
+    text: (data) => `${data.buyerName} bought ${data.courseTitle}`,
+    subject: (data) => `course-${data.courseId}`,
+    url: (data) =>
+      `/instructor/${data.courseId}/students?student=${data.buyerId}`,
+  },
+  "team-licence.bought": {
+    channel: "in_app",
+    text: (data) =>
+      `${data.buyerName} bought ${data.seatCount} ${data.seatCount === 1 ? "Seat" : "Seats"} on ${data.courseTitle}`,
+    // No page shows a single Team Licence, so this opens the course's Students
+    // page with nothing focused: the accepted exception to "opens its exact
+    // record".
+    subject: (data) => `purchase-${data.purchaseId}`,
+    url: (data) => `/instructor/${data.courseId}/students`,
+  },
+  "seat.claimed": {
+    channel: "in_app",
+    text: (data) =>
+      `${data.studentName} claimed a Seat on ${data.courseTitle}`,
+    subject: (data) => `course-${data.courseId}`,
+    url: (data) => `/team?seat=${data.seatId}`,
   },
 };
 

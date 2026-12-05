@@ -24,7 +24,17 @@ import {
   listTeamLicences,
   type SeatAvailability,
 } from "~/lib/refunds.server";
-import { formatPrice } from "~/lib/utils";
+import { cn, formatPrice } from "~/lib/utils";
+import { z } from "zod";
+
+// `?seat=<id>` is the deep link the Seat claimed Notification opens: it
+// selects that Seat's course in the course filter and highlights its row.
+const focusedSeatSchema = z.coerce
+  .number()
+  .int()
+  .positive()
+  .nullable()
+  .catch(null);
 
 function getTeamForAdmin(userId: number) {
   const membership = db
@@ -80,7 +90,7 @@ export function meta() {
   ];
 }
 
-export async function loader({ request }: Route.LoaderArgs) {
+export async function loader({ request, url }: Route.LoaderArgs) {
   const currentUserId = await getCurrentUserId(request);
 
   if (!currentUserId) {
@@ -161,7 +171,18 @@ export async function loader({ request }: Route.LoaderArgs) {
 
   const teamLicences = listTeamLicences(db, currentUserId, new Date());
 
-  return { courseStats, couponRows, teamLicences };
+  const focusedSeatId = focusedSeatSchema.parse(url.searchParams.get("seat"));
+  const focusedSeat =
+    couponRows.find((coupon) => coupon.id === focusedSeatId) ?? null;
+
+  return {
+    courseStats,
+    couponRows,
+    teamLicences,
+    focusedSeat: focusedSeat
+      ? { id: focusedSeat.id, courseId: focusedSeat.courseId }
+      : null,
+  };
 }
 
 function CopyButton({ code }: { code: string }) {
@@ -197,8 +218,26 @@ function CopyButton({ code }: { code: string }) {
 }
 
 export default function Team({ loaderData }: Route.ComponentProps) {
-  const { courseStats, couponRows, teamLicences } = loaderData;
-  const [courseFilter, setCourseFilter] = useState<number | "all">("all");
+  const { courseStats, couponRows, teamLicences, focusedSeat } = loaderData;
+  const [courseFilter, setCourseFilter] = useState<number | "all">(
+    focusedSeat?.courseId ?? "all"
+  );
+  const focusedSeatId = focusedSeat?.id ?? null;
+  const focusedCourseId = focusedSeat?.courseId ?? null;
+
+  // A Seat claimed Notification can open while /team is already showing, so
+  // follow the focused Seat's course rather than only the first render's.
+  useEffect(() => {
+    if (focusedCourseId === null) return;
+    setCourseFilter(focusedCourseId);
+  }, [focusedSeatId, focusedCourseId]);
+
+  useEffect(() => {
+    if (focusedSeatId === null) return;
+    document
+      .getElementById(`seat-${focusedSeatId}`)
+      ?.scrollIntoView({ block: "center" });
+  }, [focusedSeatId, courseFilter]);
 
   const filteredCoupons =
     courseFilter === "all"
@@ -309,7 +348,14 @@ export default function Team({ loaderData }: Route.ComponentProps) {
               </thead>
               <tbody>
                 {filteredCoupons.map((coupon) => (
-                  <tr key={coupon.id} className="border-b last:border-0">
+                  <tr
+                    key={coupon.id}
+                    id={`seat-${coupon.id}`}
+                    className={cn(
+                      "scroll-mt-6 border-b last:border-0",
+                      coupon.id === focusedSeatId && "bg-primary/10"
+                    )}
+                  >
                     <td className="px-4 py-3">
                       <code className="rounded bg-muted px-2 py-0.5 text-xs">
                         {coupon.code}

@@ -1,0 +1,18 @@
+{
+  "categories": [],
+  "description": "A Platform Admin changed a course's status. The wording comes from Cadence's catalogue.",
+  "name": "Course status changed",
+  "steps": [
+    {
+      "channel_key": "in-app-feed",
+      "description": "",
+      "name": "In-app feed",
+      "ref": "in_app_feed_1",
+      "template": {
+        "action_url": "{{ data.url }}",
+        "markdown_body@": "in_app_feed_1/markdown_body.md"
+      },
+      "type": "channel"
+    }
+  ]
+}

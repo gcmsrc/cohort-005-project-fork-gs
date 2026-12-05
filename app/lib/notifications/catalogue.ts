@@ -30,7 +30,46 @@ export type NotificationPayloads = {
     courseTitle: string;
     note: string;
   };
+  "course.status-changed": {
+    courseId: number;
+    courseTitle: string;
+    from: CourseStatusName;
+    to: CourseStatusName;
+  };
+  "user.role-changed": {
+    userId: number;
+    role: UserRoleName;
+  };
+  "user.details-changed": {
+    userId: number;
+    nameChanged: boolean;
+    emailChanged: boolean;
+  };
 };
+
+/** A user's role, spelled out so this client-safe file needs no schema import. */
+export type UserRoleName = "student" | "instructor" | "admin";
+
+/** A role in glossary language. */
+export const roleLabels: Record<UserRoleName, string> = {
+  student: "Student",
+  instructor: "Instructor",
+  admin: "Platform Admin",
+};
+
+/** A course's status, spelled out so this client-safe file needs no schema import. */
+export type CourseStatusName = "draft" | "published" | "archived";
+
+function courseStatusChange(
+  from: CourseStatusName,
+  to: CourseStatusName,
+  courseTitle: string
+): string {
+  if (to === "published") return `published ${courseTitle}`;
+  if (to === "archived") return `archived ${courseTitle}`;
+  if (from === "archived") return `moved ${courseTitle} back to draft`;
+  return `unpublished ${courseTitle}`;
+}
 
 export type NotificationType = keyof NotificationPayloads;
 
@@ -68,6 +107,28 @@ export const catalogue: { [T in NotificationType]: CatalogueEntry<T> } = {
       `Your refund request for ${data.courseTitle} was declined: "${data.note}"`,
     subject: (data) => `refund-request-${data.refundRequestId}`,
     url: (data) => `/settings#refund-${data.refundRequestId}`,
+  },
+  "course.status-changed": {
+    channel: "in_app",
+    text: (data) =>
+      `A Platform Admin ${courseStatusChange(data.from, data.to, data.courseTitle)}`,
+    subject: (data) => `course-${data.courseId}`,
+    url: (data) => `/instructor/${data.courseId}`,
+  },
+  "user.role-changed": {
+    channel: "in_app",
+    text: (data) => `Your role was changed to ${roleLabels[data.role]}`,
+    subject: (data) => `user-${data.userId}`,
+    url: () => "/settings",
+  },
+  "user.details-changed": {
+    channel: "in_app",
+    text: (data) =>
+      data.nameChanged && data.emailChanged
+        ? "Your name and email were changed by a Platform Admin"
+        : `Your ${data.nameChanged ? "name" : "email"} was changed by a Platform Admin`,
+    subject: (data) => `user-${data.userId}`,
+    url: () => "/settings",
   },
 };
 

@@ -10,6 +10,9 @@ export const workflowKeys: Record<NotificationType, string> = {
   "refund-request.raised": "refund-request-raised",
   "refund-request.approved": "refund-request-approved",
   "refund-request.declined": "refund-request-declined",
+  "course.status-changed": "course-status-changed",
+  "user.role-changed": "user-role-changed",
+  "user.details-changed": "user-details-changed",
 };
 
 /**

@@ -17,6 +17,7 @@ import { db } from "~/db";
 import { eq } from "drizzle-orm";
 import { formatPrice } from "~/lib/utils";
 import { listRefundRequestsForBuyer } from "~/lib/refunds.server";
+import { roleLabels } from "~/lib/notifications/catalogue";
 
 const settingsSchema = z.object({
   name: z.string().trim().min(1, "Name cannot be empty."),
@@ -161,6 +162,12 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
               />
               <p className="text-xs text-muted-foreground">
                 Email cannot be changed.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-medium">Role</p>
+              <p className="text-sm text-muted-foreground" id="role">
+                {roleLabels[user.role]}
               </p>
             </div>
             {user.role === UserRole.Instructor && (

@@ -17,7 +17,7 @@ import { db } from "~/db";
 import { eq } from "drizzle-orm";
 import { formatPrice } from "~/lib/utils";
 import { listRefundRequestsForBuyer } from "~/lib/refunds.server";
-import { roleLabels } from "~/lib/notifications/catalogue";
+import { roleLabels } from "~/lib/roles";
 import { identifyUser } from "~/lib/notifications/notify.server";
 
 const settingsSchema = z.object({

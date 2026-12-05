@@ -18,6 +18,7 @@
 // and `foldedUrl` (the list filtered to the subject that a folded row opens).
 // Use `foldedActors` to word the "who" the same way across entries.
 
+import { roleLabels, type UserRoleName } from "~/lib/roles";
 export type NotificationPayloads = {
   "refund-request.raised": {
     refundRequestId: number;
@@ -93,16 +94,6 @@ export type NotificationPayloads = {
     courseSlug: string;
     studentName: string;
   };
-};
-
-/** A user's role, spelled out so this client-safe file needs no schema import. */
-export type UserRoleName = "student" | "instructor" | "admin";
-
-/** A role in glossary language. */
-export const roleLabels: Record<UserRoleName, string> = {
-  student: "Student",
-  instructor: "Instructor",
-  admin: "Platform Admin",
 };
 
 /** A course's status, spelled out so this client-safe file needs no schema import. */

@@ -1,7 +1,7 @@
 import { Link } from "react-router";
-import { useEffect } from "react";
-import { z } from "zod";
 import { cn } from "~/lib/utils";
+import { optionalIdParamSchema } from "~/lib/validation";
+import { useScrollToFocused } from "~/lib/use-scroll-to-focused";
 import type { Route } from "./+types/instructor.$courseId.students";
 import { getCurrentUserId } from "~/lib/session";
 import { UserRole } from "~/db/schema";
@@ -188,15 +188,6 @@ export function meta({ loaderData }: Route.MetaArgs) {
   ];
 }
 
-// `?student=<userId>` is the deep link the Individual Purchase made
-// Notification opens: it scrolls to and highlights that Student's row.
-const focusedStudentSchema = z.coerce
-  .number()
-  .int()
-  .positive()
-  .nullable()
-  .catch(null);
-
 export async function loader({ params, request, url }: Route.LoaderArgs) {
   const currentUserId = await getCurrentUserId(request);
 
@@ -314,7 +305,9 @@ export async function loader({ params, request, url }: Route.LoaderArgs) {
     };
   });
 
-  const focusedStudentId = focusedStudentSchema.parse(
+  // `?student=<userId>` is the deep link the Individual Purchase made
+  // Notification opens: it scrolls to and highlights that Student's row.
+  const focusedStudentId = optionalIdParamSchema.parse(
     url.searchParams.get("student")
   );
 
@@ -369,12 +362,9 @@ export default function InstructorStudentRoster({
 }: Route.ComponentProps) {
   const { course, students, quizCount, focusedStudentId } = loaderData;
 
-  useEffect(() => {
-    if (focusedStudentId === null) return;
-    document
-      .getElementById(`student-${focusedStudentId}`)
-      ?.scrollIntoView({ block: "center" });
-  }, [focusedStudentId]);
+  useScrollToFocused(
+    focusedStudentId === null ? null : `student-${focusedStudentId}`
+  );
 
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">

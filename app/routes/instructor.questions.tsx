@@ -15,7 +15,7 @@ import { cn, daysSince, formatRelativeTime } from "~/lib/utils";
 import { MAX_COMMENT_LENGTH } from "~/lib/comments";
 import { answerQuestion } from "~/lib/comments.server";
 import { notify } from "~/lib/notifications/notify.server";
-import { parseFormData } from "~/lib/validation";
+import { optionalIdParamSchema, parseFormData } from "~/lib/validation";
 import { db } from "~/db";
 import {
   comments,
@@ -139,7 +139,7 @@ export function meta() {
 
 // `?lesson=<id>` is what a folded Question asked row opens: the Unanswered
 // Questions on that lesson only.
-const lessonFilterSchema = z.coerce.number().int().positive().nullable().catch(null);
+const lessonFilterSchema = optionalIdParamSchema;
 
 export async function loader({ request, url }: Route.LoaderArgs) {
   const { userId, isAdmin } = await requireInstructorOrAdmin(request);

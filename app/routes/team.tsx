@@ -26,6 +26,8 @@ import {
   type SeatAvailability,
 } from "~/lib/refunds.server";
 import { cn, formatPrice } from "~/lib/utils";
+import { optionalIdParamSchema } from "~/lib/validation";
+import { useScrollToFocused } from "~/lib/use-scroll-to-focused";
 
 // `?seat=<id>` is the deep link the Seat claimed Notification opens: it
 // selects that Seat's course in the course filter and highlights its row.
@@ -92,7 +94,7 @@ export function meta() {
 
 // `?course=<id>` is what a folded Seat claimed row opens: the Seats on that
 // course only.
-const courseFilterSchema = z.coerce.number().int().positive().nullable().catch(null);
+const courseFilterSchema = optionalIdParamSchema;
 
 export async function loader({ request, url }: Route.LoaderArgs) {
   const currentUserId = await getCurrentUserId(request);
@@ -243,12 +245,10 @@ export default function Team({ loaderData }: Route.ComponentProps) {
     setCourseFilter(focusedCourseId);
   }, [focusedSeatId, focusedCourseId]);
 
-  useEffect(() => {
-    if (focusedSeatId === null) return;
-    document
-      .getElementById(`seat-${focusedSeatId}`)
-      ?.scrollIntoView({ block: "center" });
-  }, [focusedSeatId, courseFilter]);
+  useScrollToFocused(
+    focusedSeatId === null ? null : `seat-${focusedSeatId}`,
+    courseFilter
+  );
 
   const filteredSeats =
     courseFilter === "all"

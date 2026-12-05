@@ -4,7 +4,8 @@ import { toast } from "sonner";
 import { z } from "zod";
 import type { Route } from "./+types/admin.refunds";
 import { getCurrentUserId } from "~/lib/session";
-import { parseFormData } from "~/lib/validation";
+import { optionalIdParamSchema, parseFormData } from "~/lib/validation";
+import { useScrollToFocused } from "~/lib/use-scroll-to-focused";
 import { RefundStatus, UserRole, users } from "~/db/schema";
 import { db } from "~/db";
 import { eq } from "drizzle-orm";
@@ -31,11 +32,11 @@ const refundFilterSchema = z
 
 // `?request=<id>` is the deep link a Notification opens: it shows the list
 // that Refund Request is in now (it may already be decided) and highlights it.
-const focusedRequestSchema = z.coerce.number().int().positive().nullable().catch(null);
+const focusedRequestSchema = optionalIdParamSchema;
 
 // `?course=<id>` is what a folded Refund Request raised row opens: the
 // requests on that course only.
-const courseFilterSchema = z.coerce.number().int().positive().nullable().catch(null);
+const courseFilterSchema = optionalIdParamSchema;
 
 const adminRefundActionSchema = z.discriminatedUnion("intent", [
   z.object({
@@ -176,12 +177,9 @@ export default function AdminRefunds({ loaderData }: Route.ComponentProps) {
   const { status, courseId, refundRequests, focusedRequestId } = loaderData;
   const [, setSearchParams] = useSearchParams();
 
-  useEffect(() => {
-    if (focusedRequestId === null) return;
-    document
-      .getElementById(`refund-request-${focusedRequestId}`)
-      ?.scrollIntoView({ block: "center" });
-  }, [focusedRequestId]);
+  useScrollToFocused(
+    focusedRequestId === null ? null : `refund-request-${focusedRequestId}`
+  );
 
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">

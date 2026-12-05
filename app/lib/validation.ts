@@ -1,5 +1,5 @@
 import { data } from "react-router";
-import type { z } from "zod";
+import { z } from "zod";
 
 type ParseSuccess<T> = { success: true; data: T };
 type ParseFailure = {
@@ -76,3 +76,15 @@ export async function parseJsonBody<T extends z.ZodType>(
 
   return { success: false, errors };
 }
+
+/**
+ * An optional id in a search parameter, such as the `?request=<id>` a
+ * Notification's deep link adds. Anything missing or malformed reads as null,
+ * so a stale or hand-edited link still opens the page.
+ */
+export const optionalIdParamSchema = z.coerce
+  .number()
+  .int()
+  .positive()
+  .nullable()
+  .catch(null);

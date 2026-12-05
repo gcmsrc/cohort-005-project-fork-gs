@@ -45,6 +45,25 @@ export type NotificationPayloads = {
     nameChanged: boolean;
     emailChanged: boolean;
   };
+  "purchase.made": {
+    courseId: number;
+    courseTitle: string;
+    buyerId: number;
+    buyerName: string;
+  };
+  "team-licence.bought": {
+    purchaseId: number;
+    courseId: number;
+    courseTitle: string;
+    buyerName: string;
+    seatCount: number;
+  };
+  "seat.claimed": {
+    seatId: number;
+    courseId: number;
+    courseTitle: string;
+    studentName: string;
+  };
 };
 
 /** A user's role, spelled out so this client-safe file needs no schema import. */
@@ -129,6 +148,30 @@ export const catalogue: { [T in NotificationType]: CatalogueEntry<T> } = {
         : `Your ${data.nameChanged ? "name" : "email"} was changed by a Platform Admin`,
     subject: (data) => `user-${data.userId}`,
     url: () => "/settings",
+  },
+  "purchase.made": {
+    channel: "in_app",
+    text: (data) => `${data.buyerName} bought ${data.courseTitle}`,
+    subject: (data) => `course-${data.courseId}`,
+    url: (data) =>
+      `/instructor/${data.courseId}/students?student=${data.buyerId}`,
+  },
+  "team-licence.bought": {
+    channel: "in_app",
+    text: (data) =>
+      `${data.buyerName} bought ${data.seatCount} ${data.seatCount === 1 ? "Seat" : "Seats"} on ${data.courseTitle}`,
+    // No page shows a single Team Licence, so this opens the course's Students
+    // page with nothing focused: the accepted exception to "opens its exact
+    // record".
+    subject: (data) => `purchase-${data.purchaseId}`,
+    url: (data) => `/instructor/${data.courseId}/students`,
+  },
+  "seat.claimed": {
+    channel: "in_app",
+    text: (data) =>
+      `${data.studentName} claimed a Seat on ${data.courseTitle}`,
+    subject: (data) => `course-${data.courseId}`,
+    url: (data) => `/team?seat=${data.seatId}`,
   },
 };
 

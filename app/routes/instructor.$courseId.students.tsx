@@ -1,4 +1,7 @@
 import { Link } from "react-router";
+import { useEffect } from "react";
+import { z } from "zod";
+import { cn } from "~/lib/utils";
 import type { Route } from "./+types/instructor.$courseId.students";
 import { getCurrentUserId } from "~/lib/session";
 import { UserRole } from "~/db/schema";
@@ -185,7 +188,16 @@ export function meta({ loaderData }: Route.MetaArgs) {
   ];
 }
 
-export async function loader({ params, request }: Route.LoaderArgs) {
+// `?student=<userId>` is the deep link the Individual Purchase made
+// Notification opens: it scrolls to and highlights that Student's row.
+const focusedStudentSchema = z.coerce
+  .number()
+  .int()
+  .positive()
+  .nullable()
+  .catch(null);
+
+export async function loader({ params, request, url }: Route.LoaderArgs) {
   const currentUserId = await getCurrentUserId(request);
 
   if (!currentUserId) {
@@ -302,7 +314,18 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     };
   });
 
-  return { course, students, quizCount: lessonQuizzes.length };
+  const focusedStudentId = focusedStudentSchema.parse(
+    url.searchParams.get("student")
+  );
+
+  return {
+    course,
+    students,
+    quizCount: lessonQuizzes.length,
+    focusedStudentId: students.some((s) => s.userId === focusedStudentId)
+      ? focusedStudentId
+      : null,
+  };
 }
 
 function progressBar(progress: number) {
@@ -344,7 +367,14 @@ function quizScoreBadge(score: number | null, passed: boolean | null) {
 export default function InstructorStudentRoster({
   loaderData,
 }: Route.ComponentProps) {
-  const { course, students, quizCount } = loaderData;
+  const { course, students, quizCount, focusedStudentId } = loaderData;
+
+  useEffect(() => {
+    if (focusedStudentId === null) return;
+    document
+      .getElementById(`student-${focusedStudentId}`)
+      ?.scrollIntoView({ block: "center" });
+  }, [focusedStudentId]);
 
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">
@@ -438,7 +468,12 @@ export default function InstructorStudentRoster({
                     return (
                       <tr
                         key={student.userId}
-                        className="border-b border-border last:border-0"
+                        id={`student-${student.userId}`}
+                        className={cn(
+                          "scroll-mt-6 border-b border-border last:border-0",
+                          student.userId === focusedStudentId &&
+                            "bg-primary/10"
+                        )}
                       >
                         <td className="px-4 py-3">
                           <div>

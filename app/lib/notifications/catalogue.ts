@@ -19,6 +19,17 @@ export type NotificationPayloads = {
     buyerName: string;
     reason: string;
   };
+  "refund-request.approved": {
+    refundRequestId: number;
+    courseTitle: string;
+    /** The amount paid, formatted as the refund email formats it. */
+    amount: string;
+  };
+  "refund-request.declined": {
+    refundRequestId: number;
+    courseTitle: string;
+    note: string;
+  };
 };
 
 export type NotificationType = keyof NotificationPayloads;
@@ -43,6 +54,20 @@ export const catalogue: { [T in NotificationType]: CatalogueEntry<T> } = {
       `${data.buyerName} asked for a refund on ${data.courseTitle}: "${data.reason}"`,
     subject: (data) => `course-${data.courseId}`,
     url: (data) => `/admin/refunds?request=${data.refundRequestId}`,
+  },
+  "refund-request.approved": {
+    channel: "in_app",
+    text: (data) =>
+      `Your refund for ${data.courseTitle} was approved. ${data.amount} is on its way back to you.`,
+    subject: (data) => `refund-request-${data.refundRequestId}`,
+    url: (data) => `/settings#refund-${data.refundRequestId}`,
+  },
+  "refund-request.declined": {
+    channel: "in_app",
+    text: (data) =>
+      `Your refund request for ${data.courseTitle} was declined: "${data.note}"`,
+    subject: (data) => `refund-request-${data.refundRequestId}`,
+    url: (data) => `/settings#refund-${data.refundRequestId}`,
   },
 };
 

@@ -17,6 +17,8 @@ import {
   RefundStatus,
 } from "~/db/schema";
 import { formatPrice } from "~/lib/utils";
+import { notification, type NotifyInput } from "~/lib/notifications/catalogue";
+import { listPlatformAdminIds } from "~/lib/users.server";
 import {
   REFUND_COMPLETION_LIMIT,
   REFUND_WATCH_LIMIT_SECONDS,
@@ -351,7 +353,14 @@ export function getRefundOffer(
 export type Email = { to: string; subject: string; body: string };
 
 export type RaiseResult =
-  | { ok: true; refundRequestId: number; kind: PurchaseKind; email: Email }
+  | {
+      ok: true;
+      refundRequestId: number;
+      kind: PurchaseKind;
+      buyerName: string;
+      email: Email;
+      notification: NotifyInput<"refund-request.raised">;
+    }
   | Failure;
 
 export function raiseRefundRequest(
@@ -391,6 +400,19 @@ export function raiseRefundRequest(
     ok: true,
     refundRequestId: refundRequest.id,
     kind: kindOf(getSeats(db, purchase.id)),
+    buyerName: buyer.name,
+    notification: notification(
+      "refund-request.raised",
+      buyer.id,
+      listPlatformAdminIds(db),
+      {
+        refundRequestId: refundRequest.id,
+        courseId: course.id,
+        courseTitle: course.title,
+        buyerName: buyer.name,
+        reason,
+      }
+    ),
     email: {
       to: buyer.email,
       subject: `Refund requested — ${course.title}`,
@@ -460,13 +482,31 @@ export type RefundRequestForReview = {
  * live, not a snapshot from when the request was raised: the buyer keeps the
  * course while it is open, so what matters is how far they have got now.
  */
+/** The status of one Refund Request, or null if there is none with that id. */
+export function getRefundRequestStatus(
+  db: Queryable,
+  refundRequestId: number
+): RefundStatus | null {
+  const refundRequest = db
+    .select({ status: refunds.status })
+    .from(refunds)
+    .where(eq(refunds.id, refundRequestId))
+    .get();
+  return refundRequest?.status ?? null;
+}
+
 export function listRefundRequestsForReview(
   db: Queryable,
   status: RefundStatus,
-  now: Date
+  now: Date,
+  courseId: number | null = null
 ): RefundRequestForReview[] {
   const rows = selectRefundRequests(db)
-    .where(eq(refunds.status, status))
+    .where(
+      courseId === null
+        ? eq(refunds.status, status)
+        : and(eq(refunds.status, status), eq(purchases.courseId, courseId))
+    )
     .orderBy(asc(refunds.requestedAt), asc(refunds.id))
     .all();
 
@@ -568,7 +608,24 @@ export function listTeamLicences(db: Queryable, buyerId: number, now: Date) {
 
 // ─── Deciding a Refund Request ───
 
-export type DecisionResult = { ok: true; email: Email } | Failure;
+type Decision = RefundStatus.Approved | RefundStatus.Declined;
+
+export type DecisionResult<D extends Decision = Decision> =
+  | {
+      ok: true;
+      buyerId: number;
+      courseTitle: string;
+      /** The amount paid, formatted as the decision email formats it. */
+      amount: string;
+      note: string | null;
+      email: Email;
+      notification: NotifyInput<
+        D extends RefundStatus.Approved
+          ? "refund-request.approved"
+          : "refund-request.declined"
+      >;
+    }
+  | Failure;
 
 function findOpenRefundRequest(
   tx: Queryable,
@@ -617,8 +674,8 @@ export function approveRefundRequest(
   platformAdminId: number,
   note: string | null,
   now: Date
-): DecisionResult {
-  return db.transaction((tx): DecisionResult => {
+): DecisionResult<RefundStatus.Approved> {
+  return db.transaction((tx): DecisionResult<RefundStatus.Approved> => {
     const found = findOpenRefundRequest(tx, refundRequestId);
     if (!found.ok) return found;
 
@@ -677,9 +734,25 @@ export function approveRefundRequest(
       .where(eq(refunds.id, refundRequestId))
       .run();
 
+    const decided = describeDecision(
+      tx,
+      purchase,
+      RefundStatus.Approved,
+      note
+    );
     return {
       ok: true,
-      email: buildDecisionEmail(tx, purchase, RefundStatus.Approved, note),
+      ...decided,
+      notification: notification(
+        "refund-request.approved",
+        platformAdminId,
+        [decided.buyerId],
+        {
+          refundRequestId,
+          courseTitle: decided.courseTitle,
+          amount: decided.amount,
+        }
+      ),
     };
   });
 }
@@ -695,7 +768,7 @@ export function declineRefundRequest(
   platformAdminId: number,
   note: string,
   now: Date
-): DecisionResult {
+): DecisionResult<RefundStatus.Declined> {
   const trimmedNote = note.trim();
 
   if (trimmedNote.length === 0) {
@@ -706,7 +779,7 @@ export function declineRefundRequest(
     };
   }
 
-  return db.transaction((tx): DecisionResult => {
+  return db.transaction((tx): DecisionResult<RefundStatus.Declined> => {
     const found = findOpenRefundRequest(tx, refundRequestId);
     if (!found.ok) return found;
 
@@ -720,25 +793,41 @@ export function declineRefundRequest(
       .where(eq(refunds.id, refundRequestId))
       .run();
 
+    const decided = describeDecision(
+      tx,
+      found.purchase,
+      RefundStatus.Declined,
+      trimmedNote
+    );
     return {
       ok: true,
-      email: buildDecisionEmail(
-        tx,
-        found.purchase,
-        RefundStatus.Declined,
-        trimmedNote
+      ...decided,
+      notification: notification(
+        "refund-request.declined",
+        platformAdminId,
+        [decided.buyerId],
+        {
+          refundRequestId,
+          courseTitle: decided.courseTitle,
+          note: trimmedNote,
+        }
       ),
     };
   });
 }
 
-/** The email the buyer gets once their Refund Request is decided. */
-function buildDecisionEmail(
+/**
+ * What the buyer is told once their Refund Request is decided: who they are,
+ * the course, the amount and the note, plus the email they get. The buyer is
+ * whoever paid: a Student for an Individual Purchase, a Team Admin for a Team
+ * Licence.
+ */
+function describeDecision(
   db: Queryable,
   purchase: Purchase,
-  decision: RefundStatus.Approved | RefundStatus.Declined,
+  decision: Decision,
   note: string | null
-): Email {
+) {
   const buyer = db
     .select()
     .from(users)
@@ -767,7 +856,7 @@ function buildDecisionEmail(
           "You still have everything you bought. If something changes, you can raise a new refund request.",
         ];
 
-  return {
+  const email: Email = {
     to: buyer?.email ?? "",
     subject: `Refund ${decision} — ${courseTitle}`,
     body: [
@@ -777,5 +866,13 @@ function buildDecisionEmail(
       "",
       "— The Cadence team",
     ].join("\n"),
+  };
+
+  return {
+    buyerId: purchase.userId,
+    courseTitle,
+    amount: formatPrice(purchase.amountPaid),
+    note,
+    email,
   };
 }

@@ -4,7 +4,8 @@ import { toast } from "sonner";
 import { z } from "zod";
 import type { Route } from "./+types/admin.refunds";
 import { getCurrentUserId } from "~/lib/session";
-import { parseFormData } from "~/lib/validation";
+import { optionalIdParamSchema, parseFormData } from "~/lib/validation";
+import { useScrollToFocused } from "~/lib/use-scroll-to-focused";
 import { RefundStatus, UserRole, users } from "~/db/schema";
 import { db } from "~/db";
 import { eq } from "drizzle-orm";
@@ -13,19 +14,29 @@ import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
 import { AlertTriangle, Receipt } from "lucide-react";
 import { data, isRouteErrorResponse, Link } from "react-router";
-import { formatPrice } from "~/lib/utils";
+import { cn, formatPrice } from "~/lib/utils";
 import {
   approveRefundRequest,
   declineRefundRequest,
+  getRefundRequestStatus,
   listRefundRequestsForReview,
   type RefundRequestForReview,
 } from "~/lib/refunds.server";
 import { RULE_BREAK_LABELS } from "~/lib/refund-rules";
 import { sendEmail } from "~/lib/mailer.server";
+import { notify } from "~/lib/notifications/notify.server";
 
 const refundFilterSchema = z
   .nativeEnum(RefundStatus)
   .catch(RefundStatus.Open);
+
+// `?request=<id>` is the deep link a Notification opens: it shows the list
+// that Refund Request is in now (it may already be decided) and highlights it.
+const focusedRequestSchema = optionalIdParamSchema;
+
+// `?course=<id>` is what a folded Refund Request raised row opens: the
+// requests on that course only.
+const courseFilterSchema = optionalIdParamSchema;
 
 const adminRefundActionSchema = z.discriminatedUnion("intent", [
   z.object({
@@ -83,11 +94,28 @@ export function meta() {
 export async function loader({ request, url }: Route.LoaderArgs) {
   await requirePlatformAdmin(request);
 
-  const status = refundFilterSchema.parse(url.searchParams.get("status"));
+  const focusedRequestId = focusedRequestSchema.parse(
+    url.searchParams.get("request")
+  );
+  const focusedStatus =
+    focusedRequestId === null
+      ? null
+      : getRefundRequestStatus(db, focusedRequestId);
+  const status =
+    focusedStatus ?? refundFilterSchema.parse(url.searchParams.get("status"));
+
+  const courseId = courseFilterSchema.parse(url.searchParams.get("course"));
 
   return {
     status,
-    refundRequests: listRefundRequestsForReview(db, status, new Date()),
+    courseId,
+    focusedRequestId: focusedStatus === null ? null : focusedRequestId,
+    refundRequests: listRefundRequestsForReview(
+      db,
+      status,
+      new Date(),
+      courseId
+    ),
   };
 }
 
@@ -128,6 +156,7 @@ export async function action({ request }: Route.ActionArgs) {
   }
 
   await sendEmail(result.email);
+  await notify(result.notification);
 
   return {
     success: true,
@@ -145,8 +174,12 @@ const FILTERS: { status: RefundStatus; label: string }[] = [
 ];
 
 export default function AdminRefunds({ loaderData }: Route.ComponentProps) {
-  const { status, refundRequests } = loaderData;
+  const { status, courseId, refundRequests, focusedRequestId } = loaderData;
   const [, setSearchParams] = useSearchParams();
+
+  useScrollToFocused(
+    focusedRequestId === null ? null : `refund-request-${focusedRequestId}`
+  );
 
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">
@@ -172,17 +205,36 @@ export default function AdminRefunds({ loaderData }: Route.ComponentProps) {
             variant={filter.status === status ? "default" : "outline"}
             size="sm"
             onClick={() =>
-              setSearchParams(
-                filter.status === RefundStatus.Open
+              setSearchParams({
+                ...(filter.status === RefundStatus.Open
                   ? {}
-                  : { status: filter.status }
-              )
+                  : { status: filter.status }),
+                ...(courseId === null ? {} : { course: String(courseId) }),
+              })
             }
           >
             {filter.label}
           </Button>
         ))}
       </div>
+
+      {courseId !== null && (
+        <p className="-mt-2 mb-6 text-sm text-muted-foreground">
+          Showing{" "}
+          {refundRequests[0]?.courseTitle ?? "one course"} only.{" "}
+          <button
+            type="button"
+            className="text-primary underline-offset-4 hover:underline"
+            onClick={() =>
+              setSearchParams(
+                status === RefundStatus.Open ? {} : { status }
+              )
+            }
+          >
+            Show all courses
+          </button>
+        </p>
+      )}
 
       {refundRequests.length === 0 ? (
         <Card>
@@ -199,6 +251,7 @@ export default function AdminRefunds({ loaderData }: Route.ComponentProps) {
             <RefundRequestCard
               key={refundRequest.id}
               refundRequest={refundRequest}
+              isFocused={refundRequest.id === focusedRequestId}
             />
           ))}
         </div>
@@ -261,8 +314,10 @@ function Figures({
 
 function RefundRequestCard({
   refundRequest,
+  isFocused,
 }: {
   refundRequest: RefundRequestForReview;
+  isFocused: boolean;
 }) {
   const fetcher = useFetcher<
     { success: true; message: string } | { error: string }
@@ -288,7 +343,10 @@ function RefundRequestCard({
   }
 
   return (
-    <Card>
+    <Card
+      id={`refund-request-${refundRequest.id}`}
+      className={cn("scroll-mt-6", isFocused && "ring-2 ring-primary")}
+    >
       <CardContent className="space-y-4 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>

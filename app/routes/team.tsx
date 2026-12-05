@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useFetcher } from "react-router";
 import { toast } from "sonner";
+import { z } from "zod";
 import type { Route } from "./+types/team";
 import { getCurrentUserId } from "~/lib/session";
 import { Card, CardContent, CardHeader } from "~/components/ui/card";
@@ -24,7 +25,18 @@ import {
   listTeamLicences,
   type SeatAvailability,
 } from "~/lib/refunds.server";
-import { formatPrice } from "~/lib/utils";
+import { cn, formatPrice } from "~/lib/utils";
+import { optionalIdParamSchema } from "~/lib/validation";
+import { useScrollToFocused } from "~/lib/use-scroll-to-focused";
+
+// `?seat=<id>` is the deep link the Seat claimed Notification opens: it
+// selects that Seat's course in the course filter and highlights its row.
+const focusedSeatSchema = z.coerce
+  .number()
+  .int()
+  .positive()
+  .nullable()
+  .catch(null);
 
 function getTeamForAdmin(userId: number) {
   const membership = db
@@ -43,7 +55,7 @@ function getTeamForAdmin(userId: number) {
   return db.select().from(teams).where(eq(teams.id, membership.teamId)).get();
 }
 
-function getCouponsForTeam(teamId: number) {
+function getSeatsForTeam(teamId: number) {
   return db.select().from(coupons).where(eq(coupons.teamId, teamId)).all();
 }
 
@@ -63,7 +75,7 @@ interface CourseStats {
   claimedSeats: number;
 }
 
-interface CouponRow {
+interface SeatRow {
   id: number;
   code: string;
   courseId: number;
@@ -80,7 +92,11 @@ export function meta() {
   ];
 }
 
-export async function loader({ request }: Route.LoaderArgs) {
+// `?course=<id>` is what a folded Seat claimed row opens: the Seats on that
+// course only.
+const courseFilterSchema = optionalIdParamSchema;
+
+export async function loader({ request, url }: Route.LoaderArgs) {
   const currentUserId = await getCurrentUserId(request);
 
   if (!currentUserId) {
@@ -95,7 +111,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     });
   }
 
-  const allCoupons = getCouponsForTeam(team.id);
+  const allSeats = getSeatsForTeam(team.id);
 
   // Build per-course stats
   const courseMap = new Map<
@@ -109,23 +125,23 @@ export async function loader({ request }: Route.LoaderArgs) {
     }
   >();
 
-  for (const coupon of allCoupons) {
+  for (const seat of allSeats) {
     // A refunded Team Licence's Unclaimed Seats can never be claimed, so
     // they no longer count towards the team's seats.
-    if (coupon.refundedAt !== null) continue;
-    if (!courseMap.has(coupon.courseId)) {
-      const course = getCourseById(coupon.courseId);
-      courseMap.set(coupon.courseId, {
-        courseId: coupon.courseId,
+    if (seat.refundedAt !== null) continue;
+    if (!courseMap.has(seat.courseId)) {
+      const course = getCourseById(seat.courseId);
+      courseMap.set(seat.courseId, {
+        courseId: seat.courseId,
         courseTitle: course?.title ?? "Unknown Course",
         courseSlug: course?.slug ?? "",
         total: 0,
         claimed: 0,
       });
     }
-    const entry = courseMap.get(coupon.courseId)!;
+    const entry = courseMap.get(seat.courseId)!;
     entry.total++;
-    if (coupon.redeemedByUserId !== null) {
+    if (seat.redeemedByUserId !== null) {
       entry.claimed++;
     }
   }
@@ -140,28 +156,44 @@ export async function loader({ request }: Route.LoaderArgs) {
     })
   );
 
-  // Build coupon rows with redeemer email
-  const couponRows: CouponRow[] = allCoupons.map((coupon) => {
+  // Build Seat rows with redeemer email
+  const seatRows: SeatRow[] = allSeats.map((seat) => {
     let redeemedByEmail: string | null = null;
-    if (coupon.redeemedByUserId !== null) {
-      const user = getUserById(coupon.redeemedByUserId);
+    if (seat.redeemedByUserId !== null) {
+      const user = getUserById(seat.redeemedByUserId);
       redeemedByEmail = user?.email ?? null;
     }
-    const course = getCourseById(coupon.courseId);
+    const course = getCourseById(seat.courseId);
     return {
-      id: coupon.id,
-      code: coupon.code,
-      courseId: coupon.courseId,
+      id: seat.id,
+      code: seat.code,
+      courseId: seat.courseId,
       courseTitle: course?.title ?? "Unknown Course",
       redeemedByEmail,
-      availability: getSeatAvailability(db, coupon),
-      createdAt: coupon.createdAt,
+      availability: getSeatAvailability(db, seat),
+      createdAt: seat.createdAt,
     };
   });
 
   const teamLicences = listTeamLicences(db, currentUserId, new Date());
 
-  return { courseStats, couponRows, teamLicences };
+  const courseFilterId = courseFilterSchema.parse(
+    url.searchParams.get("course")
+  );
+
+  const focusedSeatId = focusedSeatSchema.parse(url.searchParams.get("seat"));
+  const focusedSeat =
+    seatRows.find((seat) => seat.id === focusedSeatId) ?? null;
+
+  return {
+    courseStats,
+    seatRows,
+    teamLicences,
+    focusedSeat: focusedSeat
+      ? { id: focusedSeat.id, courseId: focusedSeat.courseId }
+      : null,
+    courseFilterId,
+  };
 }
 
 function CopyButton({ code }: { code: string }) {
@@ -197,13 +229,31 @@ function CopyButton({ code }: { code: string }) {
 }
 
 export default function Team({ loaderData }: Route.ComponentProps) {
-  const { courseStats, couponRows, teamLicences } = loaderData;
-  const [courseFilter, setCourseFilter] = useState<number | "all">("all");
+  const { courseStats, seatRows, teamLicences, focusedSeat, courseFilterId } =
+    loaderData;
+  const focusedSeatId = focusedSeat?.id ?? null;
+  // A focused Seat selects its own course; otherwise `?course=` does.
+  const focusedCourseId = focusedSeat?.courseId ?? courseFilterId;
+  const [courseFilter, setCourseFilter] = useState<number | "all">(
+    focusedCourseId ?? "all"
+  );
 
-  const filteredCoupons =
+  // A Seat claimed Notification can open while /team is already showing, so
+  // follow the focused Seat's course rather than only the first render's.
+  useEffect(() => {
+    if (focusedCourseId === null) return;
+    setCourseFilter(focusedCourseId);
+  }, [focusedSeatId, focusedCourseId]);
+
+  useScrollToFocused(
+    focusedSeatId === null ? null : `seat-${focusedSeatId}`,
+    courseFilter
+  );
+
+  const filteredSeats =
     courseFilter === "all"
-      ? couponRows
-      : couponRows.filter((c) => c.courseId === courseFilter);
+      ? seatRows
+      : seatRows.filter((c) => c.courseId === courseFilter);
 
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">
@@ -218,7 +268,7 @@ export default function Team({ loaderData }: Route.ComponentProps) {
       <div className="mb-8">
         <h1 className="text-3xl font-bold">Team Management</h1>
         <p className="mt-1 text-muted-foreground">
-          Manage your team&apos;s course seats and coupon codes
+          Manage your team&apos;s course Seats and their codes
         </p>
       </div>
 
@@ -270,10 +320,10 @@ export default function Team({ loaderData }: Route.ComponentProps) {
         </div>
       )}
 
-      {/* Coupon list */}
+      {/* Seat list */}
       <div>
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Coupons</h2>
+          <h2 className="text-lg font-semibold">Seats</h2>
           {courseStats.length > 1 && (
             <select
               value={courseFilter}
@@ -294,8 +344,8 @@ export default function Team({ loaderData }: Route.ComponentProps) {
           )}
         </div>
 
-        {filteredCoupons.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No coupons yet.</p>
+        {filteredSeats.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No Seats yet.</p>
         ) : (
           <div className="overflow-x-auto rounded-md border">
             <table className="w-full text-sm">
@@ -308,24 +358,31 @@ export default function Team({ loaderData }: Route.ComponentProps) {
                 </tr>
               </thead>
               <tbody>
-                {filteredCoupons.map((coupon) => (
-                  <tr key={coupon.id} className="border-b last:border-0">
+                {filteredSeats.map((seat) => (
+                  <tr
+                    key={seat.id}
+                    id={`seat-${seat.id}`}
+                    className={cn(
+                      "scroll-mt-6 border-b last:border-0",
+                      seat.id === focusedSeatId && "bg-primary/10"
+                    )}
+                  >
                     <td className="px-4 py-3">
                       <code className="rounded bg-muted px-2 py-0.5 text-xs">
-                        {coupon.code}
+                        {seat.code}
                       </code>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
-                      {coupon.courseTitle}
+                      {seat.courseTitle}
                     </td>
                     <td className="px-4 py-3">
-                      {coupon.redeemedByEmail ? (
+                      {seat.redeemedByEmail ? (
                         <span className="text-muted-foreground">
-                          Claimed by {coupon.redeemedByEmail}
+                          Claimed by {seat.redeemedByEmail}
                         </span>
-                      ) : coupon.availability === "refunded" ? (
+                      ) : seat.availability === "refunded" ? (
                         <span className="text-muted-foreground">Refunded</span>
-                      ) : coupon.availability === "on_hold" ? (
+                      ) : seat.availability === "on_hold" ? (
                         <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
                           On hold
                         </span>
@@ -336,8 +393,8 @@ export default function Team({ loaderData }: Route.ComponentProps) {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      {coupon.availability === "available" && (
-                        <CopyButton code={coupon.code} />
+                      {seat.availability === "available" && (
+                        <CopyButton code={seat.code} />
                       )}
                     </td>
                   </tr>

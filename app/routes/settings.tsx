@@ -17,6 +17,8 @@ import { db } from "~/db";
 import { eq } from "drizzle-orm";
 import { formatPrice } from "~/lib/utils";
 import { listRefundRequestsForBuyer } from "~/lib/refunds.server";
+import { roleLabels } from "~/lib/roles";
+import { identifyUser } from "~/lib/notifications/notify.server";
 
 const settingsSchema = z.object({
   name: z.string().trim().min(1, "Name cannot be empty."),
@@ -94,6 +96,7 @@ export async function action({ request }: Route.ActionArgs) {
     .where(eq(users.id, currentUser.id))
     .returning()
     .get();
+  await identifyUser({ id: currentUser.id, name, email: currentUser.email });
   return { success: true };
 }
 
@@ -163,6 +166,12 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
                 Email cannot be changed.
               </p>
             </div>
+            <div className="space-y-1">
+              <p className="text-sm font-medium">Role</p>
+              <p className="text-sm text-muted-foreground" id="role">
+                {roleLabels[user.role]}
+              </p>
+            </div>
             {user.role === UserRole.Instructor && (
               <div className="space-y-2">
                 <Label htmlFor="bio">Bio</Label>
@@ -202,7 +211,11 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
           </CardHeader>
           <CardContent className="space-y-4">
             {refundRequests.map((refundRequest) => (
-              <div key={refundRequest.id} className="rounded-md border p-3">
+              <div
+                key={refundRequest.id}
+                id={`refund-${refundRequest.id}`}
+                className="scroll-mt-6 rounded-md border p-3"
+              >
                 <div className="flex items-start justify-between gap-3">
                   <Link
                     to={`/courses/${refundRequest.courseSlug}`}

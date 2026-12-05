@@ -1,8 +1,9 @@
 import type { NotificationType } from "./catalogue";
+import type { KnockFeedSession } from "./knock/feed-session";
 
 // ─── Provider-neutral Notification types ───
 // Shared by the server (providers) and the client (the feed). Nothing here
-// names a provider.
+// imports a provider package.
 
 /**
  * One Notification as a provider receives it: already filtered (the actor is
@@ -54,14 +55,33 @@ export interface FeedClient {
   markAllRead(): Promise<void>;
 }
 
+/** What a provider keeps about a user. */
+export type NotificationUser = {
+  id: number;
+  name: string;
+  email: string;
+};
+
+/**
+ * What the root loader hands the client so it can open the user's own feed.
+ * Opaque to everything but the client feed adapter of the same provider.
+ */
+export type FeedSession = { provider: "fake" } | KnockFeedSession;
+
 /**
  * The Cadence-owned seam every provider implements (ADR 0014). Application
- * code never calls it directly — it goes through `notify`, which enforces the
- * actor and error rules first.
+ * code never calls it directly: it goes through the wrappers in
+ * `notify.server.ts`, which enforce the actor and error rules first.
  *
- * Later operations from ADR 0014 (`identify`, `feedSession`,
- * `archiveOlderThan`) are added here as the tickets that need them land.
+ * `getPreferences` / `setPreferences` from ADR 0014 are not built: with email
+ * and push out of scope, nothing can be turned off.
  */
 export interface NotificationProvider {
   send(notification: OutgoingNotification): Promise<void>;
+  /** Upserts the user's name and email in the provider. */
+  identify(user: NotificationUser): Promise<void>;
+  /** Opens one user's feed for the client, and only theirs. */
+  feedSession(userId: number): Promise<FeedSession>;
+  /** Archives every recipient's Notifications older than `days` days at `now`. */
+  archiveOlderThan(days: number, now: Date): Promise<void>;
 }

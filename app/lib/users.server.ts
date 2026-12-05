@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import * as schema from "~/db/schema";
 import { UserRole, users } from "~/db/schema";
@@ -18,4 +18,17 @@ export function listPlatformAdminIds(db: Db): number[] {
     .orderBy(asc(users.id))
     .all()
     .map((user) => user.id);
+}
+
+/** The name and email of each of these users, for the Notification provider. */
+export function findNotificationUsers(
+  db: Db,
+  ids: number[]
+): { id: number; name: string; email: string }[] {
+  if (ids.length === 0) return [];
+  return db
+    .select({ id: users.id, name: users.name, email: users.email })
+    .from(users)
+    .where(inArray(users.id, ids))
+    .all();
 }

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useLocation } from "react-router";
 import { fakeFeedClient } from "./fake-client";
 import { archiveItems, groupFeed, markItemsRead, type FeedGroup } from "./feed";
@@ -36,9 +44,18 @@ function logError(what: string) {
   return (error: unknown) => console.error(`Could not ${what}`, error);
 }
 
-export function useNotificationFeed(
-  client: FeedClient = fakeFeedClient
-): NotificationFeed {
+/**
+ * The client adapter of the provider the root loader picked. The fake's is the
+ * default; `NotificationFeedClientProvider` swaps in Knock's.
+ */
+export const FeedClientContext = createContext<FeedClient>(fakeFeedClient);
+
+export function useNotificationFeed(client?: FeedClient): NotificationFeed {
+  const contextClient = useContext(FeedClientContext);
+  return useFeedWith(client ?? contextClient);
+}
+
+function useFeedWith(client: FeedClient): NotificationFeed {
   const location = useLocation();
   const [items, setItems] = useState<FeedItem[]>([]);
   const [olderCount, setOlderCount] = useState(0);

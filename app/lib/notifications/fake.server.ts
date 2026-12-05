@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { FeedItem, FeedPage, NotificationProvider } from "./types";
 
@@ -26,9 +32,13 @@ type StoredItem = FeedItem & { archived?: boolean };
 
 /** Where the fake keeps each recipient's feed. */
 interface FeedStore {
+  /** Every user who has a feed. */
+  userIds(): number[];
   load(userId: number): StoredItem[];
   save(userId: number, items: StoredItem[]): void;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 function withoutArchived(items: StoredItem[]): FeedItem[] {
   return items
@@ -53,6 +63,30 @@ function fakeProvider(store: FeedStore): FakeProvider {
           data: notification.data,
         };
         store.save(recipient, [item, ...store.load(recipient)]);
+      }
+    },
+
+    // The fake shows names from the database, so there is nothing to keep
+    // in step.
+    async identify() {},
+
+    async feedSession() {
+      return { provider: "fake" };
+    },
+
+    async archiveOlderThan(days, now) {
+      const cutoff = now.getTime() - days * DAY_MS;
+      for (const userId of store.userIds()) {
+        store.save(
+          userId,
+          store
+            .load(userId)
+            .map((item) =>
+              new Date(item.insertedAt).getTime() < cutoff
+                ? { ...item, archived: true }
+                : item
+            )
+        );
       }
     },
 
@@ -106,6 +140,7 @@ function fakeProvider(store: FeedStore): FakeProvider {
 export function inMemoryFakeProvider(): FakeProvider {
   const feeds = new Map<number, StoredItem[]>();
   return fakeProvider({
+    userIds: () => [...feeds.keys()],
     load: (userId) => feeds.get(userId) ?? [],
     save: (userId, items) => feeds.set(userId, items),
   });
@@ -115,6 +150,13 @@ export function inMemoryFakeProvider(): FakeProvider {
 export function folderFakeProvider(directory: string): FakeProvider {
   const fileFor = (userId: number) => join(directory, `user-${userId}.json`);
   return fakeProvider({
+    userIds() {
+      if (!existsSync(directory)) return [];
+      return readdirSync(directory).flatMap((file) => {
+        const match = /^user-(\d+)\.json$/.exec(file);
+        return match ? [Number(match[1])] : [];
+      });
+    },
     load(userId) {
       const file = fileFor(userId);
       if (!existsSync(file)) return [];

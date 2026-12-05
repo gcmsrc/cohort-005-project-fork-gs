@@ -99,6 +99,31 @@ You don't need these yet, but you'll be asked for them along the way. Both have 
 | `npm run reset <slug>`       | Reset your repo to a lesson checkpoint       |
 | `npm run cherry-pick <slug>` | Cherry-pick a lesson's solution              |
 | `npm run pull`               | Merge the course repo's latest `main` in     |
+| `npm run knock:push`         | Push and commit all Knock workflows to Development |
+| `npm run knock:promote`      | Promote Knock's Development commits to Production  |
+| `npm run notifications:archive` | Archive Notifications older than 30 days   |
+
+## Notifications
+
+Without Knock keys, Notifications run on a fake provider that keeps each feed in the gitignored `.notifications/` folder. Knock takes over when `KNOCK_SECRET_API_KEY` is set. Cadence reads the Knock keys from the environment, or else from the gitignored `.env`, and loads nothing else from that file:
+
+| Variable                | Used by                                                              |
+| ----------------------- | -------------------------------------------------------------------- |
+| `KNOCK_SECRET_API_KEY`  | the server: sending, identifying users, archiving                    |
+| `KNOCK_PUBLIC_KEY`      | the browser's feed                                                   |
+| `KNOCK_FEED_CHANNEL_ID` | the browser's feed and the archive (the in-app channel's id)         |
+| `KNOCK_SIGNING_KEY`     | signing each user's feed token (turn on enhanced security in Knock)  |
+| `KNOCK_SERVICE_TOKEN`   | `knock:push` only, for Development                                   |
+
+The workflows are files in `app/lib/notifications/knock/workflows/` (`knock.json` points the Knock CLI there). Production is read-only in the Knock account settings, so workflows only reach it by promotion:
+
+1. `npm run knock:push` pushes and commits every workflow to Development with `KNOCK_SERVICE_TOKEN`. Add `-- -m "message"` for a commit message.
+2. `npm run knock:promote` promotes those commits to Production. It does not read `.env`: it runs as the deployer, through `npx @knocklabs/cli@1.6.3 login` or the deployer's own `KNOCK_SERVICE_TOKEN` in their shell.
+3. Deploy Cadence.
+
+To remove a workflow, deploy the code that stops triggering it first, then remove it in Knock.
+
+Cadence has no scheduler, so run `npm run notifications:archive` by hand (or from the host's cron). It archives every user's Notifications older than 30 days, on whichever provider is active.
 
 ## Course Structure
 

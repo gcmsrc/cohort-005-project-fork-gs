@@ -10,19 +10,35 @@ import type { FeedSession, NotificationProvider, NotificationUser } from "./type
 // - Nobody is notified of their own action: the actor is dropped from the
 //   recipients, and nothing is sent if nobody is left.
 // - A failed send is logged and swallowed, with no retry, so the action that
-//   caused it still succeeds.
+//   caused it still succeeds. That includes failing to pick the provider
+//   (for example, an unreadable `.env`), so the provider is resolved inside
+//   the try.
+
+/** A provider, or a function that picks one (called inside the try). */
+type ProviderSource<K extends keyof NotificationProvider> =
+  | Pick<NotificationProvider, K>
+  | (() => Pick<NotificationProvider, K>);
+
+function resolve<K extends keyof NotificationProvider>(
+  source: ProviderSource<K>
+): Pick<NotificationProvider, K> {
+  return typeof source === "function" ? source() : source;
+}
 
 export async function notify<T extends NotificationType>(
-  input: NotifyInput<T>,
-  provider: Pick<NotificationProvider, "send"> = defaultProvider()
+  input: NotifyInput<T> | null,
+  provider: ProviderSource<"send"> = defaultProvider
 ): Promise<void> {
+  // A write that causes no Notification returns null; passing it straight
+  // through saves every action an `if (result.notification)`.
+  if (input === null) return;
   const recipients = [...new Set(input.recipients)].filter(
     (recipient) => recipient !== input.actor
   );
   if (recipients.length === 0) return;
 
   try {
-    await provider.send({
+    await resolve(provider).send({
       type: input.type,
       actor: input.actor,
       recipients,
@@ -42,10 +58,10 @@ export async function notify<T extends NotificationType>(
  */
 export async function identifyUser(
   user: NotificationUser,
-  provider: Pick<NotificationProvider, "identify"> = defaultProvider()
+  provider: ProviderSource<"identify"> = defaultProvider
 ): Promise<void> {
   try {
-    await provider.identify(user);
+    await resolve(provider).identify(user);
   } catch (error) {
     console.error(`Could not identify user ${user.id} to the Notification provider`, error);
   }
@@ -57,10 +73,10 @@ export async function identifyUser(
  */
 export async function notificationFeedSession(
   userId: number,
-  provider: Pick<NotificationProvider, "feedSession"> = defaultProvider()
+  provider: ProviderSource<"feedSession"> = defaultProvider
 ): Promise<FeedSession | null> {
   try {
-    return await provider.feedSession(userId);
+    return await resolve(provider).feedSession(userId);
   } catch (error) {
     console.error(`Could not open the Notification feed for user ${userId}`, error);
     return null;

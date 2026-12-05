@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, seedBaseData } from "~/test/setup";
 import * as schema from "~/db/schema";
 import { UserRole } from "~/db/schema";
-import { createComment } from "~/lib/comments.server";
+import { answerQuestion, createComment } from "~/lib/comments.server";
 import {
   inMemoryFakeProvider,
   type FakeProvider,
@@ -168,6 +168,34 @@ describe("Question answered", () => {
     );
 
     expect(result).toMatchObject({ ok: true, notification: null });
+  });
+});
+
+describe("Question answered from Unanswered Questions", () => {
+  it("notifies the Student who asked, linking to the reply", async () => {
+    const liam = addUser("Liam Walsh", UserRole.Student);
+    const question = await post(liam.id, null);
+
+    const result = answerQuestion(db, base.instructor.id, question.id, "Like this.");
+    if (!result.ok) throw new Error(result.error);
+    if (result.notification) await notify(result.notification, fake);
+
+    const feed = await fake.feed(liam.id);
+    expect(feed).toHaveLength(1);
+    expect(feed[0]).toMatchObject({
+      type: "question.answered",
+      actor: base.instructor.id,
+      subject: `question-${question.id}`,
+      text: "Test Instructor answered your question on Generics",
+      url: lessonUrl(result.comment.id),
+    });
+  });
+
+  it("fails when the Question does not exist", () => {
+    expect(answerQuestion(db, base.instructor.id, 999, "Like this.")).toEqual({
+      ok: false,
+      error: "Question not found",
+    });
   });
 });
 

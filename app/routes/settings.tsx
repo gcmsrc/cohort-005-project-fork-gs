@@ -18,6 +18,7 @@ import { eq } from "drizzle-orm";
 import { formatPrice } from "~/lib/utils";
 import { listRefundRequestsForBuyer } from "~/lib/refunds.server";
 import { roleLabels } from "~/lib/notifications/catalogue";
+import { identifyUser } from "~/lib/notifications/notify.server";
 
 const settingsSchema = z.object({
   name: z.string().trim().min(1, "Name cannot be empty."),
@@ -95,6 +96,7 @@ export async function action({ request }: Route.ActionArgs) {
     .where(eq(users.id, currentUser.id))
     .returning()
     .get();
+  await identifyUser({ id: currentUser.id, name, email: currentUser.email });
   return { success: true };
 }
 

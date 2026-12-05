@@ -6,7 +6,7 @@ import type { Route } from "./+types/admin.users";
 import { getCurrentUserId } from "~/lib/session";
 import { parseFormData } from "~/lib/validation";
 import { changeUserRole, editUserDetails } from "~/lib/admin.server";
-import { notify } from "~/lib/notifications/notify.server";
+import { identifyUser, notify } from "~/lib/notifications/notify.server";
 import { UserRole, users } from "~/db/schema";
 import { db } from "~/db";
 import { eq } from "drizzle-orm";
@@ -101,7 +101,10 @@ export async function action({ request }: Route.ActionArgs) {
     if (!result.ok) {
       throw data(result.error, { status: result.status });
     }
-    if (result.notification) await notify(result.notification);
+    if (result.notification) {
+      await identifyUser({ id: userId, name, email });
+      await notify(result.notification);
+    }
     return { success: true };
   }
 

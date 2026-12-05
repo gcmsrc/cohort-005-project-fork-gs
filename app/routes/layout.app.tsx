@@ -5,6 +5,7 @@ import { DevUI } from "~/components/dev-ui";
 import { NotificationBell } from "~/components/notification-bell";
 import { Toaster } from "sonner";
 import { getCurrentUserId, getDevCountry } from "~/lib/session";
+import { notificationFeedSession } from "~/lib/notifications/notify.server";
 import { getCountryTierInfo, COUNTRIES } from "~/lib/ppp";
 import { eq, and, or, sql, desc } from "drizzle-orm";
 import { db } from "~/db";
@@ -214,6 +215,10 @@ export async function loader({ request }: Route.LoaderArgs) {
     countryTierInfo,
     countries: COUNTRIES,
     isTeamAdmin: currentUserId ? isTeamAdmin(currentUserId) : false,
+    // Opaque to the page: the bell hands it to the provider's client adapter.
+    notificationFeed: currentUser
+      ? await notificationFeedSession(currentUser.id)
+      : null,
   };
 }
 
@@ -226,6 +231,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
     countryTierInfo,
     countries,
     isTeamAdmin: userIsTeamAdmin,
+    notificationFeed,
   } = loaderData;
 
   return (
@@ -235,7 +241,9 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
         recentCourses={recentCourses}
         isTeamAdmin={userIsTeamAdmin}
         headerSlot={
-          currentUser ? <NotificationBell key={currentUser.id} /> : null
+          currentUser && notificationFeed ? (
+            <NotificationBell key={currentUser.id} session={notificationFeed} />
+          ) : null
         }
       />
       <main className="flex-1 overflow-y-auto">

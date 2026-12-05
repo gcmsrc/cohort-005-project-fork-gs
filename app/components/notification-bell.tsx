@@ -3,6 +3,8 @@ import { useNavigate } from "react-router";
 import { Bell, CheckCheck, ChevronDown, ChevronRight, X } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { useNotificationFeed } from "~/lib/notifications/use-notification-feed";
+import { NotificationFeedClientProvider } from "~/lib/notifications/notification-feed-provider";
+import type { FeedSession } from "~/lib/notifications/types";
 import { dayLabel, type FeedGroup } from "~/lib/notifications/feed";
 
 // ─── The Notification bell ───
@@ -19,11 +21,15 @@ import { dayLabel, type FeedGroup } from "~/lib/notifications/feed";
 
 const SHOW_ALL_LIMIT = 10;
 
-export function NotificationBell() {
+export function NotificationBell({ session }: { session: FeedSession }) {
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
   if (!hydrated) return null;
-  return <NotificationFeedPopover />;
+  return (
+    <NotificationFeedClientProvider session={session}>
+      <NotificationFeedPopover />
+    </NotificationFeedClientProvider>
+  );
 }
 
 function NotificationFeedPopover() {

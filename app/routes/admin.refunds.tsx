@@ -13,10 +13,11 @@ import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
 import { AlertTriangle, Receipt } from "lucide-react";
 import { data, isRouteErrorResponse, Link } from "react-router";
-import { formatPrice } from "~/lib/utils";
+import { cn, formatPrice } from "~/lib/utils";
 import {
   approveRefundRequest,
   declineRefundRequest,
+  getRefundRequestStatus,
   listRefundRequestsForReview,
   type RefundRequestForReview,
 } from "~/lib/refunds.server";
@@ -26,6 +27,10 @@ import { sendEmail } from "~/lib/mailer.server";
 const refundFilterSchema = z
   .nativeEnum(RefundStatus)
   .catch(RefundStatus.Open);
+
+// `?request=<id>` is the deep link a Notification opens: it shows the list
+// that Refund Request is in now (it may already be decided) and highlights it.
+const focusedRequestSchema = z.coerce.number().int().positive().nullable().catch(null);
 
 const adminRefundActionSchema = z.discriminatedUnion("intent", [
   z.object({
@@ -83,10 +88,19 @@ export function meta() {
 export async function loader({ request, url }: Route.LoaderArgs) {
   await requirePlatformAdmin(request);
 
-  const status = refundFilterSchema.parse(url.searchParams.get("status"));
+  const focusedRequestId = focusedRequestSchema.parse(
+    url.searchParams.get("request")
+  );
+  const focusedStatus =
+    focusedRequestId === null
+      ? null
+      : getRefundRequestStatus(db, focusedRequestId);
+  const status =
+    focusedStatus ?? refundFilterSchema.parse(url.searchParams.get("status"));
 
   return {
     status,
+    focusedRequestId: focusedStatus === null ? null : focusedRequestId,
     refundRequests: listRefundRequestsForReview(db, status, new Date()),
   };
 }
@@ -145,8 +159,15 @@ const FILTERS: { status: RefundStatus; label: string }[] = [
 ];
 
 export default function AdminRefunds({ loaderData }: Route.ComponentProps) {
-  const { status, refundRequests } = loaderData;
+  const { status, refundRequests, focusedRequestId } = loaderData;
   const [, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    if (focusedRequestId === null) return;
+    document
+      .getElementById(`refund-request-${focusedRequestId}`)
+      ?.scrollIntoView({ block: "center" });
+  }, [focusedRequestId]);
 
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">
@@ -199,6 +220,7 @@ export default function AdminRefunds({ loaderData }: Route.ComponentProps) {
             <RefundRequestCard
               key={refundRequest.id}
               refundRequest={refundRequest}
+              isFocused={refundRequest.id === focusedRequestId}
             />
           ))}
         </div>
@@ -261,8 +283,10 @@ function Figures({
 
 function RefundRequestCard({
   refundRequest,
+  isFocused,
 }: {
   refundRequest: RefundRequestForReview;
+  isFocused: boolean;
 }) {
   const fetcher = useFetcher<
     { success: true; message: string } | { error: string }
@@ -288,7 +312,10 @@ function RefundRequestCard({
   }
 
   return (
-    <Card>
+    <Card
+      id={`refund-request-${refundRequest.id}`}
+      className={cn("scroll-mt-6", isFocused && "ring-2 ring-primary")}
+    >
       <CardContent className="space-y-4 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>

@@ -1,0 +1,89 @@
+// ─── The Notification catalogue ───
+// One entry per Notification type. The catalogue owns everything Cadence says
+// in a Notification: the wording, what it groups under (its subject) and the
+// record it opens. Providers only ever see the finished text and url, so a
+// provider switch moves no copy (ADR 0014).
+//
+// This file is shared with the client (the feed reads it), so it must stay
+// free of server-only imports.
+//
+// To add a Notification type: add its payload to `NotificationPayloads`, add
+// its entry to `catalogue`, and add its Knock workflow folder under
+// `knock/workflows/` (a test fails until you do).
+
+export type NotificationPayloads = {
+  "refund-request.raised": {
+    refundRequestId: number;
+    courseId: number;
+    courseTitle: string;
+    buyerName: string;
+    reason: string;
+  };
+};
+
+export type NotificationType = keyof NotificationPayloads;
+
+/** Every Notification is in-app only for now; email and push are out of scope. */
+export type NotificationChannel = "in_app";
+
+export type CatalogueEntry<T extends NotificationType> = {
+  channel: NotificationChannel;
+  /** The single-item text shown in the feed. */
+  text: (data: NotificationPayloads[T]) => string;
+  /** The key the feed groups similar Notifications under, per day. */
+  subject: (data: NotificationPayloads[T]) => string;
+  /** The deep link to the exact record the Notification is about. */
+  url: (data: NotificationPayloads[T]) => string;
+};
+
+export const catalogue: { [T in NotificationType]: CatalogueEntry<T> } = {
+  "refund-request.raised": {
+    channel: "in_app",
+    text: (data) =>
+      `${data.buyerName} asked for a refund on ${data.courseTitle}: "${data.reason}"`,
+    subject: (data) => `course-${data.courseId}`,
+    url: (data) => `/admin/refunds?request=${data.refundRequestId}`,
+  },
+};
+
+export const notificationTypes = Object.keys(catalogue) as NotificationType[];
+
+/**
+ * What application code hands to `notify`: Cadence names only — a type from
+ * the catalogue, Cadence user ids, a subject, the typed payload and the url.
+ */
+export type NotifyInput<T extends NotificationType = NotificationType> = {
+  type: T;
+  actor: number;
+  recipients: number[];
+  subject: string;
+  data: NotificationPayloads[T];
+  url: string;
+};
+
+/** Builds a `notify` call, taking the subject and url from the catalogue. */
+export function notification<T extends NotificationType>(
+  type: T,
+  actor: number,
+  recipients: number[],
+  data: NotificationPayloads[T]
+): NotifyInput<T> {
+  const entry: CatalogueEntry<T> = catalogue[type];
+  return {
+    type,
+    actor,
+    recipients,
+    subject: entry.subject(data),
+    data,
+    url: entry.url(data),
+  };
+}
+
+/** The single-item text for a Notification, built from its payload. */
+export function notificationText<T extends NotificationType>(
+  type: T,
+  data: NotificationPayloads[T]
+): string {
+  const entry: CatalogueEntry<T> = catalogue[type];
+  return entry.text(data);
+}

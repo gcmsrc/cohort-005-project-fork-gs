@@ -1,5 +1,5 @@
 import { Outlet, useSearchParams } from "react-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { PrototypeSwitcher } from "~/components/prototype-switcher";
 import {
   useScaleFeed,
@@ -256,12 +256,21 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
   const variant = variantParam ?? sticky.variant;
   const volume = volumeParam && volumeParam in VOLUME_N ? volumeParam : sticky.volume;
   const feed = useScaleFeed(currentUser, userIsTeamAdmin, volume);
-  const [report, setReport] = useState<FeedReport | null>(null);
+  const [report, setReportRaw] = useState<FeedReport | null>(null);
+  // Variants report after every render; only store real changes, or the
+  // parent re-render would loop forever.
+  const setReport = useCallback(
+    (r: FeedReport) =>
+      setReportRaw((prev) =>
+        JSON.stringify(prev) === JSON.stringify(r) ? prev : r
+      ),
+    []
+  );
   const [seeAll, setSeeAll] = useState(false);
   const [pageTwoBug, setPageTwoBug] = useState(false);
   const [autoArchive, setAutoArchive] = useState(false);
   useEffect(() => {
-    setReport(null);
+    setReportRaw(null);
     setSeeAll(false);
   }, [variant]);
   const showFeed = currentUser !== null;

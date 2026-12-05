@@ -17,6 +17,8 @@ import {
   RefundStatus,
 } from "~/db/schema";
 import { formatPrice } from "~/lib/utils";
+import { notification, type NotifyInput } from "~/lib/notifications/catalogue";
+import { listPlatformAdminIds } from "~/lib/users.server";
 import {
   REFUND_COMPLETION_LIMIT,
   REFUND_WATCH_LIMIT_SECONDS,
@@ -351,7 +353,14 @@ export function getRefundOffer(
 export type Email = { to: string; subject: string; body: string };
 
 export type RaiseResult =
-  | { ok: true; refundRequestId: number; kind: PurchaseKind; email: Email }
+  | {
+      ok: true;
+      refundRequestId: number;
+      kind: PurchaseKind;
+      buyerName: string;
+      email: Email;
+      notification: NotifyInput<"refund-request.raised">;
+    }
   | Failure;
 
 export function raiseRefundRequest(
@@ -391,6 +400,19 @@ export function raiseRefundRequest(
     ok: true,
     refundRequestId: refundRequest.id,
     kind: kindOf(getSeats(db, purchase.id)),
+    buyerName: buyer.name,
+    notification: notification(
+      "refund-request.raised",
+      buyer.id,
+      listPlatformAdminIds(db),
+      {
+        refundRequestId: refundRequest.id,
+        courseId: course.id,
+        courseTitle: course.title,
+        buyerName: buyer.name,
+        reason,
+      }
+    ),
     email: {
       to: buyer.email,
       subject: `Refund requested — ${course.title}`,
@@ -460,6 +482,19 @@ export type RefundRequestForReview = {
  * live, not a snapshot from when the request was raised: the buyer keeps the
  * course while it is open, so what matters is how far they have got now.
  */
+/** The status of one Refund Request, or null if there is none with that id. */
+export function getRefundRequestStatus(
+  db: Queryable,
+  refundRequestId: number
+): RefundStatus | null {
+  const refundRequest = db
+    .select({ status: refunds.status })
+    .from(refunds)
+    .where(eq(refunds.id, refundRequestId))
+    .get();
+  return refundRequest?.status ?? null;
+}
+
 export function listRefundRequestsForReview(
   db: Queryable,
   status: RefundStatus,

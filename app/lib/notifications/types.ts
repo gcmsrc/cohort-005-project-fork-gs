@@ -28,7 +28,31 @@ export type FeedItem = {
   url: string;
   insertedAt: string;
   read: boolean;
+  /**
+   * The payload `notify` was given for this type. The feed hands it to the
+   * catalogue's folded-text builder when this item is folded into a group.
+   */
+  data: Record<string, unknown>;
 };
+
+/** One page of a feed, newest first. */
+export type FeedPage = {
+  items: FeedItem[];
+  /** How many older items are left after this page. */
+  olderCount: number;
+};
+
+/**
+ * The client half of the seam: what `useNotificationFeed()` needs from a
+ * provider, read and written with the current user's own session.
+ */
+export interface FeedClient {
+  /** `limit` items older than the item `before` (the newest when null). */
+  fetchPage(options: { before: string | null; limit: number }): Promise<FeedPage>;
+  markRead(ids: string[]): Promise<void>;
+  archive(ids: string[]): Promise<void>;
+  markAllRead(): Promise<void>;
+}
 
 /**
  * The Cadence-owned seam every provider implements (ADR 0014). Application

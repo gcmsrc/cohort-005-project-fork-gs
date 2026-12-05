@@ -498,10 +498,15 @@ export function getRefundRequestStatus(
 export function listRefundRequestsForReview(
   db: Queryable,
   status: RefundStatus,
-  now: Date
+  now: Date,
+  courseId: number | null = null
 ): RefundRequestForReview[] {
   const rows = selectRefundRequests(db)
-    .where(eq(refunds.status, status))
+    .where(
+      courseId === null
+        ? eq(refunds.status, status)
+        : and(eq(refunds.status, status), eq(purchases.courseId, courseId))
+    )
     .orderBy(asc(refunds.requestedAt), asc(refunds.id))
     .all();
 

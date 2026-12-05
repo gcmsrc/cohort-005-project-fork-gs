@@ -877,11 +877,9 @@ export async function action({ params, request }: Route.ActionArgs) {
           parsed.data.body
         );
         if (!result.ok) {
-          return { ok: false, error: result.error };
+          throw data(result.error, { status: 400 });
         }
-        if (result.notification) {
-          await notify(result.notification);
-        }
+        await notify(result.notification);
         return { ok: true };
       }
 

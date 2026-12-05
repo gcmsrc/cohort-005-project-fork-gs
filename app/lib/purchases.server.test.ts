@@ -168,7 +168,7 @@ describe("Seat claimed", () => {
 
     expect(result).toEqual({
       ok: false,
-      error: "Coupon has already been redeemed",
+      error: "Seat has already been claimed",
     });
   });
 });

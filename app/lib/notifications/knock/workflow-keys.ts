@@ -16,6 +16,9 @@ export const workflowKeys: Record<NotificationType, string> = {
   "purchase.made": "purchase-made",
   "team-licence.bought": "team-licence-bought",
   "seat.claimed": "seat-claimed",
+  "question.asked": "question-asked",
+  "question.answered": "question-answered",
+  "comment.replied": "comment-replied",
 };
 
 /**

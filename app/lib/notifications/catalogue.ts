@@ -64,6 +64,28 @@ export type NotificationPayloads = {
     courseTitle: string;
     studentName: string;
   };
+  "question.asked": {
+    commentId: number;
+    lessonId: number;
+    lessonTitle: string;
+    courseSlug: string;
+    studentName: string;
+  };
+  "question.answered": {
+    questionId: number;
+    replyId: number;
+    lessonId: number;
+    lessonTitle: string;
+    courseSlug: string;
+    instructorName: string;
+  };
+  "comment.replied": {
+    replyId: number;
+    lessonId: number;
+    lessonTitle: string;
+    courseSlug: string;
+    studentName: string;
+  };
 };
 
 /** A user's role, spelled out so this client-safe file needs no schema import. */
@@ -173,7 +195,40 @@ export const catalogue: { [T in NotificationType]: CatalogueEntry<T> } = {
     subject: (data) => `course-${data.courseId}`,
     url: (data) => `/team?seat=${data.seatId}`,
   },
+  "question.asked": {
+    channel: "in_app",
+    text: (data) =>
+      `${data.studentName} asked a question on ${data.lessonTitle}`,
+    subject: (data) => `lesson-${data.lessonId}`,
+    url: (data) =>
+      lessonCommentUrl(data.courseSlug, data.lessonId, data.commentId),
+  },
+  "question.answered": {
+    channel: "in_app",
+    text: (data) =>
+      `${data.instructorName} answered your question on ${data.lessonTitle}`,
+    subject: (data) => `question-${data.questionId}`,
+    url: (data) =>
+      lessonCommentUrl(data.courseSlug, data.lessonId, data.replyId),
+  },
+  "comment.replied": {
+    channel: "in_app",
+    text: (data) =>
+      `${data.studentName} replied to your comment on ${data.lessonTitle}`,
+    subject: (data) => `lesson-${data.lessonId}`,
+    url: (data) =>
+      lessonCommentUrl(data.courseSlug, data.lessonId, data.replyId),
+  },
 };
+
+/** The lesson page, scrolled to one comment or reply. */
+function lessonCommentUrl(
+  courseSlug: string,
+  lessonId: number,
+  commentId: number
+): string {
+  return `/courses/${courseSlug}/lessons/${lessonId}#comment-${commentId}`;
+}
 
 export const notificationTypes = Object.keys(catalogue) as NotificationType[];
 

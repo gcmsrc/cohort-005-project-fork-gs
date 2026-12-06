@@ -92,3 +92,9 @@ A Refund where the money couldn't be sent. The Refund Request stays approved, be
 **Watch Limit**:
 The amount of Watched time on a course past which a Student can no longer get a Refund, because they've had the course.
 _Avoid_: Watch cap, Viewing threshold
+
+### Notifications
+
+**Notification**:
+A message Cadence sends to a person to tell them that someone else did something that concerns them. It always appears in their in-app feed, and may also reach them by web push or email. Nobody gets a Notification for their own action, so receipts and confirmations are not Notifications.
+_Avoid_: Alert, Message, Activity
